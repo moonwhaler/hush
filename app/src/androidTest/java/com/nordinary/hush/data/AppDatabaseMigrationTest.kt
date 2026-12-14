@@ -123,6 +123,21 @@ class AppDatabaseMigrationTest {
     }
   }
 
+  @Test
+  fun migrate6To7_keepsPresetsAndAddsDeviceTriggers() {
+    helper.createDatabase(DB_NAME, 6).use { db ->
+      db.execSQL("INSERT INTO preset (id, name, soundStatesJson) VALUES ('p1', 'Rain', '{}')")
+    }
+
+    helper.runMigrationsAndValidate(DB_NAME, 7, true).use { db ->
+      db.execSQL("INSERT INTO device_trigger (address, name, preset_id) VALUES ('AA:AA:AA:AA:AA:AA', 'Car', 'p1')")
+      db.query("SELECT name FROM device_trigger WHERE preset_id = 'p1'").use {
+        it.moveToFirst()
+        assertEquals("Car", it.getString(0))
+      }
+    }
+  }
+
   private companion object {
     const val DB_NAME = "migration-test"
   }

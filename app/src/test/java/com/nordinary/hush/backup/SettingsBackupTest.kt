@@ -44,6 +44,12 @@ class SettingsBackupTest {
   }
 
   @Test
+  fun exportSettings_includesPlayOnConnect() {
+    settings.setPlayOnConnect(false)
+    assertEquals(mapOf("play_on_connect_enabled" to SettingValue(bool = false)), settings.exportSettings())
+  }
+
+  @Test
   fun importSettings_skipsUnknownKeysAndWrongTypes() {
     settings.importSettings(
       mapOf(

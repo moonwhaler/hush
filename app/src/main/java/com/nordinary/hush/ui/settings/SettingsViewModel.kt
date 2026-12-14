@@ -13,6 +13,7 @@ import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.models.SoundInfo
 import com.nordinary.hush.net.HttpStatusException
 import com.nordinary.hush.online.FreesoundProvider
+import com.nordinary.hush.repository.DeviceTriggerRepository
 import com.nordinary.hush.repository.SettingsRepository
 import com.nordinary.hush.service.SoundPlaybackService
 import com.nordinary.hush.ui.onlineErrorText
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -45,6 +47,7 @@ class SettingsViewModel @Inject constructor(
   private val playbackController: SoundPlaybackService.Controller,
   autoBackup: AutoBackup,
   soundLibrary: SoundLibrary,
+  deviceTriggers: DeviceTriggerRepository,
 ) : ViewModel() {
 
   /**
@@ -62,6 +65,17 @@ class SettingsViewModel @Inject constructor(
   val alarms = settings.alarmsFlow().stateIn(viewModelScope, SharingStarted.Eagerly, null)
   val lastBackupAt = autoBackup.status.map { it.lastBackupAt }
     .stateIn(viewModelScope, SharingStarted.Eagerly, autoBackup.status().lastBackupAt)
+
+  /**
+   * Whether devices play mixes on connect, and how many devices do.
+   */
+  val automation: StateFlow<Automation?> = combine(settings.playOnConnectFlow(), deviceTriggers.listFlow()) {
+      enabled,
+      triggers,
+    ->
+    Automation(enabled, triggers.size)
+  }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
   val freesoundApiKey = settings.freesoundApiKeyFlow()
     .stateIn(viewModelScope, SharingStarted.Eagerly, settings.getFreesoundApiKey())
 
@@ -149,6 +163,8 @@ class SettingsViewModel @Inject constructor(
     ShortcutManagerCompat.removeAllDynamicShortcuts(context)
     _messages.trySend(R.string.all_app_shortcuts_removed)
   }
+
+  data class Automation(val enabled: Boolean, val devices: Int)
 
   sealed interface KeyTest {
     data object Idle : KeyTest

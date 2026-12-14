@@ -338,6 +338,20 @@ class SoundPlaybackServiceTest {
   }
 
   @Test
+  fun controller_playPresetUnlessPlaying() {
+    every { anyConstructed<SoundPlayerManager>().playPreset(any()) } returns Unit
+    every { anyConstructed<SoundPlayerManager>().state } returns SoundPlayerManager.State.PLAYING
+    setUpServiceAndController()
+    val preset = Preset("test-preset", sortedMapOf("noise.pink" to 1F))
+    controller.playPresetUnlessPlaying(preset)
+    verify(exactly = 0) { anyConstructed<SoundPlayerManager>().playPreset(any()) }
+
+    every { anyConstructed<SoundPlayerManager>().state } returns SoundPlayerManager.State.PAUSED
+    controller.playPresetUnlessPlaying(preset)
+    verify(exactly = 1) { anyConstructed<SoundPlayerManager>().playPreset(preset.soundStates) }
+  }
+
+  @Test
   fun controller_playPreset_noPlayableSounds() {
     every { anyConstructed<SoundPlayerManager>().playPreset(any()) } returns Unit
     setUpServiceAndController()

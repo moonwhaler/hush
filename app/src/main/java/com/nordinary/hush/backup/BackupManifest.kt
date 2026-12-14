@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * The contents of `backup.json`, the first entry of a backup archive: the saved mixes in their order, the alarms,
- * the user sounds, the favourite sounds, the settings and the installed packs.
+ * the user sounds, the favourite sounds, the settings, the installed packs and the devices that play mixes.
  */
 @Serializable
 data class BackupManifest(
@@ -24,6 +24,7 @@ data class BackupManifest(
   val favourites: Set<String> = emptySet(),
   val settings: Map<String, SettingValue> = emptyMap(),
   val packs: List<BackupPack> = emptyList(),
+  val devices: List<BackupDevice> = emptyList(),
 ) {
 
   /**
@@ -51,6 +52,9 @@ data class BackupManifest(
       check(sound.crossfadeFrames in 0 until sound.frames) { "crossfade of ${sound.id}" }
       check(sound.size > 0 && (sound.originalSize ?: 1) > 0) { "file size of ${sound.id}" }
     }
+
+    check(devices.distinctBy { it.address }.size == devices.size) { "repeated device address" }
+    devices.forEach { check(DEVICE_ADDRESS.matches(it.address)) { "device address ${it.address}" } }
 
     return this
   }
@@ -82,6 +86,7 @@ data class BackupManifest(
       return manifest.validate()
     }
 
+    private val DEVICE_ADDRESS = Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")
     private const val MINUTES_PER_DAY = 24 * 60
     private const val ALL_DAYS = 0b1111111
     private const val MAX_FRAMES = ((LoopRange.MAX_LOOP + LoopRange.MAX_CROSSFADE) * CLIP_SAMPLE_RATE).toInt() + 1
@@ -122,6 +127,12 @@ data class BackupSound(
   val size: Long,
   val originalSize: Long? = null,
 )
+
+/**
+ * A Bluetooth device, by its [address], that plays the mix with [presetId] when it connects.
+ */
+@Serializable
+data class BackupDevice(val address: String, val name: String, val presetId: String)
 
 /**
  * An installed sound pack, from the built-in index or, with [repoUrl], from a GitHub repository.

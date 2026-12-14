@@ -280,6 +280,19 @@ class SettingsRepository @Inject constructor(
 
   fun isIntroEnabled(): Boolean = prefs.getBoolean(KEY_INTRO, true)
 
+  /**
+   * Whether a connecting Bluetooth device plays the preset attached to it.
+   */
+  fun isPlayOnConnect(): Boolean = prefs.getBoolean(KEY_PLAY_ON_CONNECT, true)
+
+  fun playOnConnectFlow(): Flow<Boolean> {
+    return prefs.keyFlow(KEY_PLAY_ON_CONNECT).map { isPlayOnConnect() }
+  }
+
+  fun setPlayOnConnect(enabled: Boolean) {
+    prefs.edit { putBoolean(KEY_PLAY_ON_CONNECT, enabled) }
+  }
+
   fun introEnabledFlow(): Flow<Boolean> {
     return prefs.keyFlow(KEY_INTRO).map { isIntroEnabled() }
   }
@@ -485,6 +498,7 @@ class SettingsRepository @Inject constructor(
     private const val KEY_SKY_FOLLOWS_TIME = "sky_time_of_day"
     private const val KEY_START_TAB = "start_tab"
     private const val KEY_INTRO = "intro"
+    private const val KEY_PLAY_ON_CONNECT = "play_on_connect_enabled"
     private const val KEY_LAST_TAB = "last_tab"
     private const val KEY_FAVOURITE_SOUNDS = "favourite_sounds"
     private const val KEY_COLLAPSED_GROUPS = "collapsed_sound_groups"
@@ -505,6 +519,7 @@ class SettingsRepository @Inject constructor(
       KEY_SKY_FOLLOWS_TIME to SettingType.BOOLEAN,
       KEY_START_TAB to SettingType.STRING,
       KEY_INTRO to SettingType.BOOLEAN,
+      KEY_PLAY_ON_CONNECT to SettingType.BOOLEAN,
     )
 
     private const val COLOR_SOURCE_WALLPAPER = "wallpaper"

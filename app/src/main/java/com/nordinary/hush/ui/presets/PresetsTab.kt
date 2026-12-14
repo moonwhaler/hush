@@ -60,6 +60,7 @@ import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.models.SoundInfo
+import com.nordinary.hush.ui.automation.DeviceChecklistSheet
 import com.nordinary.hush.ui.components.ConfirmDialog
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.components.TextInputDialog
@@ -77,7 +78,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 
 /**
  * The saved presets as cards in their order. Tapping a card plays the preset in place of the mix, with an undo in the
- * snackbar; the handle reorders the cards; the menu edits, copies, shares, deletes and adds shortcuts to a preset.
+ * snackbar; the handle reorders the cards; the menu edits, copies, shares, deletes, attaches devices and adds shortcuts
+ * to a preset.
  */
 @Composable
 fun PresetsTab(
@@ -97,6 +99,7 @@ fun PresetsTab(
   val scope = rememberCoroutineScope()
   var renaming by remember { mutableStateOf<Pair<Preset, Set<String>>?>(null) }
   var deleting by remember { mutableStateOf<Pair<Preset, Boolean>?>(null) }
+  var connecting by remember { mutableStateOf<Preset?>(null) }
 
   LaunchedEffect(viewModel) {
     viewModel.messages.collect { snackbar.showSnackbar(it) }
@@ -183,6 +186,8 @@ fun PresetsTab(
             when (action) {
               PresetAction.EDIT -> playerViewModel.edit(preset)
 
+              PresetAction.PLAY_ON_CONNECT -> connecting = preset
+
               PresetAction.RENAME -> scope.launch { renaming = preset to viewModel.presetNames() }
 
               PresetAction.DUPLICATE -> viewModel.duplicate(preset)
@@ -240,6 +245,8 @@ fun PresetsTab(
     )
   }
 
+  connecting?.let { preset -> DeviceChecklistSheet(preset, onDismiss = { connecting = null }) }
+
   deleting?.let { (preset, hasShortcuts) ->
     ConfirmDialog(
       title = stringResource(R.string.delete_preset, preset.name),
@@ -253,6 +260,7 @@ fun PresetsTab(
 
 private enum class PresetAction(@StringRes val label: Int, @DrawableRes val icon: Int) {
   EDIT(R.string.edit_mix, R.drawable.sym_tune),
+  PLAY_ON_CONNECT(R.string.play_on_connect, R.drawable.sym_bluetooth),
   RENAME(R.string.rename, R.drawable.sym_edit),
   DUPLICATE(R.string.duplicate, R.drawable.sym_content_copy),
   SHARE(R.string.share, R.drawable.sym_share),
@@ -361,11 +369,32 @@ private fun PresetCard(
             )
           }
         }
+
+        if (item.devices.isNotEmpty()) DeviceNames(item.devices)
       }
 
       PresetMenu(item.preset.name, hasAppShortcut, onAction)
       dragHandle()
     }
+  }
+}
+
+@Composable
+private fun DeviceNames(names: List<String>) {
+  Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(
+      painterResource(R.drawable.sym_bluetooth),
+      contentDescription = null,
+      modifier = Modifier.size(16.dp),
+    )
+
+    Text(
+      text = names.joinToString(),
+      style = MaterialTheme.typography.labelLarge,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.padding(start = 6.dp),
+    )
   }
 }
 

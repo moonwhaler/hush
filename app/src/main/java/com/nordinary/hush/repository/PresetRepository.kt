@@ -60,10 +60,13 @@ class PresetRepository @Inject constructor(
   suspend fun names(): Set<String> = appDb.presets().list().mapTo(mutableSetOf()) { it.name }
 
   /**
-   * Deletes the preset with given id. No-op if such a preset doesn't exist.
+   * Deletes the preset with given id and the devices that play it. No-op if such a preset doesn't exist.
    */
   suspend fun delete(id: String) {
-    appDb.presets().deleteById(id)
+    appDb.withTransaction {
+      appDb.presets().deleteById(id)
+      appDb.deviceTriggers().deleteByPreset(id)
+    }
   }
 
   /**

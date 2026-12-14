@@ -158,6 +158,8 @@ class BackupRestorer @Inject constructor(
             sounds.forEach { appDb.userSounds().upsert(it) }
             plan.deletedAlarmIds.forEach { appDb.alarms().deleteById(it) }
             plan.alarms.forEach { appDb.alarms().save(it) }
+            appDb.deviceTriggers().deleteAll()
+            plan.devices.forEach { appDb.deviceTriggers().save(it) }
           }
         } catch (e: Throwable) {
           moved.forEach(File::delete)
@@ -236,6 +238,7 @@ class BackupRestorer @Inject constructor(
     alarms = appDb.alarms().list(),
     favourites = settings.favourites(),
     installedPacks = packRepository.installed.first().associate { it.pack.id to it.pack.version },
+    devices = appDb.deviceTriggers().list(),
   )
 
   /**

@@ -23,7 +23,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Writes backups of the saved mixes, alarms, user sounds, favourites, settings and the list of installed packs.
+ * Writes backups of the saved mixes, alarms, user sounds, favourites, settings, the list of installed packs and the
+ * devices that play mixes.
  */
 @Singleton
 class BackupWriter @Inject constructor(
@@ -140,14 +141,13 @@ class BackupWriter @Inject constructor(
       )
     }
 
+    val presets = appDb.presets().list().map { it.toDomainEntity(gson) }
+    val presetIds = presets.mapTo(HashSet()) { it.id }
     val manifest = BackupManifest(
       format = BackupManifest.FORMAT,
       appVersion = BuildConfig.VERSION_NAME,
       createdAt = System.currentTimeMillis(),
-      presets = appDb.presets().list().map { dto ->
-        val preset = dto.toDomainEntity(gson)
-        BackupPreset(preset.id, preset.name, preset.soundStates)
-      },
+      presets = presets.map { BackupPreset(it.id, it.name, it.soundStates) },
       alarms = appDb.alarms().list().map {
         BackupAlarm(it.label, it.isEnabled, it.minuteOfDay, it.weeklySchedule, it.presetId, it.vibrate)
       },
@@ -157,6 +157,9 @@ class BackupWriter @Inject constructor(
       packs = packRepository.installed.first().map {
         BackupPack(it.pack.id, it.pack.version, it.pack.name, it.source.repoUrl)
       },
+      devices = appDb.deviceTriggers().list()
+        .filter { it.presetId in presetIds }
+        .map { BackupDevice(it.address, it.name, it.presetId) },
     )
 
     return Snapshot(manifest, files)

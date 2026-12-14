@@ -17,6 +17,7 @@ class BackupManifestTest {
       favourites = setOf("rain"),
       settings = mapOf("contrast" to SettingValue(int = 1), "intro" to SettingValue(bool = false)),
       packs = listOf(BackupPack("forest", 2, "Forest", "https://github.com/a/b")),
+      devices = listOf(BackupDevice("AA:BB:CC:DD:EE:FF", "Headphones", "a")),
     )
 
     val json = BackupManifest.JSON.encodeToString(BackupManifest.serializer(), manifest)
@@ -57,6 +58,23 @@ class BackupManifestTest {
   @Test(expected = InvalidBackupException::class)
   fun validate_rejectsVolumesOutOfRange() {
     manifest().copy(presets = listOf(BackupPreset("a", "Alpha", mapOf("rain" to 2F)))).validate()
+  }
+
+  @Test
+  fun parse_readsManifestsWithoutDevices() {
+    val json = """{"format":1,"appVersion":"1.3.2","createdAt":5}"""
+    assertEquals(emptyList<BackupDevice>(), BackupManifest.parse(json).devices)
+  }
+
+  @Test(expected = InvalidBackupException::class)
+  fun validate_rejectsRepeatedDevices() {
+    val device = BackupDevice("AA:BB:CC:DD:EE:FF", "Headphones", "a")
+    manifest().copy(devices = listOf(device, device.copy(presetId = "b"))).validate()
+  }
+
+  @Test(expected = InvalidBackupException::class)
+  fun validate_rejectsMalformedDeviceAddresses() {
+    manifest().copy(devices = listOf(BackupDevice("not-an-address", "Headphones", "a"))).validate()
   }
 
   companion object {

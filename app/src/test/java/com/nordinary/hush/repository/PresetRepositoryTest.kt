@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.nordinary.hush.AppDispatchers
+import com.nordinary.hush.data.DeviceTriggerDao
 import com.nordinary.hush.data.PresetDao
 import com.nordinary.hush.data.models.PresetDto
 import com.nordinary.hush.engine.SoundLibrary
@@ -95,6 +96,7 @@ class PresetRepositoryTest {
   internal lateinit var gson: Gson
 
   private lateinit var presetDaoMock: PresetDao
+  private lateinit var deviceTriggerDaoMock: DeviceTriggerDao
 
   @Before
   fun setUp() {
@@ -102,6 +104,7 @@ class PresetRepositoryTest {
 
     hiltRule.inject()
     presetDaoMock = mockk(relaxed = true)
+    deviceTriggerDaoMock = mockk(relaxed = true)
   }
 
   @After
@@ -136,7 +139,10 @@ class PresetRepositoryTest {
     val preset = presets.random()
     val repository = presetRepository(this)
     repository.delete(preset.id)
-    coVerify(exactly = 1) { presetDaoMock.deleteById(preset.id) }
+    coVerify(exactly = 1) {
+      presetDaoMock.deleteById(preset.id)
+      deviceTriggerDaoMock.deleteByPreset(preset.id)
+    }
   }
 
   @Test
@@ -274,6 +280,7 @@ class PresetRepositoryTest {
     return PresetRepository(
       appDb = mockk {
         every { presets() } returns presetDaoMock
+        every { deviceTriggers() } returns deviceTriggerDaoMock
         val transactionLambda = slot<suspend () -> Unit>()
         coEvery { withTransaction(capture(transactionLambda)) } coAnswers { transactionLambda.captured.invoke() }
       },

@@ -152,7 +152,7 @@ fun RecorderScreen(
               )
             },
           ) {
-            Text(stringResource(R.string.recorder_open_settings))
+            Text(stringResource(R.string.open_app_settings))
           }
         }
       }

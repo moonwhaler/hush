@@ -4,6 +4,7 @@ import com.nordinary.hush.backup.BackupManifestTest.Companion.SOUND_ID
 import com.nordinary.hush.backup.BackupManifestTest.Companion.manifest
 import com.nordinary.hush.backup.BackupManifestTest.Companion.sound
 import com.nordinary.hush.data.models.AlarmDto
+import com.nordinary.hush.data.models.DeviceTriggerDto
 import com.nordinary.hush.data.models.UserSoundDto
 import com.nordinary.hush.models.Preset
 import org.junit.Assert.assertEquals
@@ -35,12 +36,15 @@ class RestorePlanTest {
 
   private val wake =
     AlarmDto(7, "Wake", isEnabled = false, minuteOfDay = 420, weeklySchedule = 0, presetId = "a", vibrate = false)
+  private val headphones = DeviceTriggerDto("AA:AA:AA:AA:AA:AA", "Headphones", "a")
+  private val car = DeviceTriggerDto("CC:CC:CC:CC:CC:CC", "Car", "b")
   private val current = LibraryState(
     presets = listOf(alpha, beta),
     sounds = listOf(localSound, savedSound),
     alarms = listOf(wake),
     favourites = setOf("rain"),
     installedPacks = mapOf("forest" to 2, "sea" to 1),
+    devices = listOf(headphones, car),
   )
 
   private val backup = manifest(listOf(sound())).copy(
@@ -54,6 +58,10 @@ class RestorePlanTest {
     ),
     favourites = setOf("fire"),
     packs = listOf(BackupPack("forest", 2, "Forest"), BackupPack("sea", 2, "Sea"), BackupPack("hills", 1, "Hills")),
+    devices = listOf(
+      BackupDevice(headphones.address, "Phones", "c"),
+      BackupDevice("DD:DD:DD:DD:DD:DD", "Speaker", "gone"),
+    ),
   )
 
   @Test
@@ -96,6 +104,27 @@ class RestorePlanTest {
     assertTrue(plan.sounds.isEmpty() && plan.deletedSounds.isEmpty())
     assertTrue(plan.alarms.isEmpty() && plan.deletedAlarmIds.isEmpty())
     assertEquals(current.favourites, plan.favourites)
+  }
+
+  @Test
+  fun merge_takesTheBackupsDevicesAndDropsThoseWithoutMix() {
+    val plan = RestorePlan.of(current, backup, RestoreMode.MERGE, mixesOnly = false)
+    assertEquals(
+      setOf(DeviceTriggerDto(headphones.address, "Phones", "c"), car),
+      plan.devices.toSet(),
+    )
+  }
+
+  @Test
+  fun replace_keepsOnlyTheBackupsDevices() {
+    val plan = RestorePlan.of(current, backup, RestoreMode.REPLACE, mixesOnly = false)
+    assertEquals(listOf(DeviceTriggerDto(headphones.address, "Phones", "c")), plan.devices)
+  }
+
+  @Test
+  fun mixFile_keepsTheDevicesOfTheRemainingMixes() {
+    val plan = RestorePlan.of(current, backup, RestoreMode.REPLACE, mixesOnly = true)
+    assertEquals(listOf(headphones), plan.devices)
   }
 
   @Test

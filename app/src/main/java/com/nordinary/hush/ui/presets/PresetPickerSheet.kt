@@ -32,7 +32,7 @@ import com.nordinary.hush.models.Preset
 import com.nordinary.hush.ui.components.rememberExpandedSheetState
 
 /**
- * Picks one of [presets] or, with null, a random preset. [selectedId] marks the current choice.
+ * Picks one of [presets] or, with null and [allowRandom], a random preset. [selectedId] marks the current choice.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,6 +41,7 @@ fun PresetPickerSheet(
   selectedId: String?,
   onPick: (Preset?) -> Unit,
   onDismiss: () -> Unit,
+  allowRandom: Boolean = true,
 ) {
   var query by rememberSaveable { mutableStateOf("") }
   val shown = presets.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -83,7 +84,7 @@ fun PresetPickerSheet(
     }
 
     LazyColumn(Modifier.navigationBarsPadding()) {
-      if (query.isBlank()) {
+      if (allowRandom && query.isBlank()) {
         item { Option(stringResource(R.string.random_preset), selectedId == null, null) }
       }
 

@@ -241,13 +241,10 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
         intent.getBooleanExtra(INTENT_EXTRA_MUTED, false),
       )
 
-      ACTION_PLAY_PRESET -> {
-        val preset = intent.extras?.getSerializableCompat(INTENT_EXTRA_PRESET, Preset::class)
-        requireNotNull(preset) {
-          "intent extra '${INTENT_EXTRA_PRESET}' is required to send '${ACTION_PLAY_PRESET}' command"
-        }
-        originIdFlow.value = preset.id
-        soundPlayerManager.playPreset(preset.soundStates)
+      ACTION_PLAY_PRESET -> playPreset(intent)
+
+      ACTION_PLAY_PRESET_UNLESS_PLAYING -> {
+        if (soundPlayerManager.state != SoundPlayerManager.State.PLAYING) playPreset(intent)
       }
 
       ACTION_CLEAR_STOP_SCHEDULE -> handler.removeCallbacksAndMessages(STOP_CALLBACK_TOKEN)
@@ -387,6 +384,13 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     }
   }
 
+  private fun playPreset(intent: Intent) {
+    val preset = intent.extras?.getSerializableCompat(INTENT_EXTRA_PRESET, Preset::class)
+    requireNotNull(preset) { "intent extra '${INTENT_EXTRA_PRESET}' is required to send '${intent.action}' command" }
+    originIdFlow.value = preset.id
+    soundPlayerManager.playPreset(preset.soundStates)
+  }
+
   private fun skipPreset(direction: Int) {
     val current = playingPresetFlow.value?.preset ?: return
     lifecycleScope.launch {
@@ -424,6 +428,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private const val ACTION_RESUME = "resume"
     private const val ACTION_STOP = "stop"
     private const val ACTION_PLAY_PRESET = "playPreset"
+    private const val ACTION_PLAY_PRESET_UNLESS_PLAYING = "playPresetUnlessPlaying"
     private const val ACTION_SCHEDULE_STOP = "scheduleStop"
     private const val ACTION_CLEAR_STOP_SCHEDULE = "clearStopSchedule"
     private const val ACTION_SET_AUDIO_USAGE = "setAudioUsage"
@@ -620,15 +625,22 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * Sends the start command to the service with [ACTION_PLAY_PRESET]. Sounds of the [preset]
      * that don't exist are left out, and nothing is sent if none remain.
      */
-    fun playPreset(preset: Preset) {
+    fun playPreset(preset: Preset) = sendPreset(preset, ACTION_PLAY_PRESET)
+
+    /**
+     * Like [playPreset], but leaves a playing mix alone.
+     */
+    fun playPresetUnlessPlaying(preset: Preset) = sendPreset(preset, ACTION_PLAY_PRESET_UNLESS_PLAYING)
+
+    private fun sendPreset(preset: Preset, presetAction: String) {
       val playable = soundLibrary.mayPlay(preset)
       if (playable == null) {
-        Log.w(LOG_TAG, "playPreset: preset ${preset.id} has no playable sounds")
+        Log.w(LOG_TAG, "sendPreset: preset ${preset.id} has no playable sounds")
         return
       }
 
       commandSoundPlaybackService(true) {
-        action = ACTION_PLAY_PRESET
+        action = presetAction
         putExtra(INTENT_EXTRA_PRESET, playable)
       }
     }

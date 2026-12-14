@@ -29,7 +29,7 @@ class PresetSoundRemover @Inject constructor(
 
   /**
    * Removes the sounds with [soundIds] from the saved presets and deletes the presets left without
-   * sounds, with their shortcuts. [inTransaction] runs in the same database transaction.
+   * sounds, with their shortcuts and the devices that play them. [inTransaction] runs in the same database transaction.
    *
    * @return the ids of the deleted presets.
    */
@@ -40,6 +40,7 @@ class PresetSoundRemover @Inject constructor(
         val soundStates = preset.soundStates.filterKeys { it !in soundIds }
         if (soundStates.isEmpty()) {
           appDb.presets().deleteById(preset.id)
+          appDb.deviceTriggers().deleteByPreset(preset.id)
           deleted += preset.id
         } else {
           appDb.presets().setSoundStates(preset.id, gson.toJson(soundStates.toSortedMap()))

@@ -152,7 +152,7 @@
     <string name="recorder_level">Eingangspegel</string>
     <string name="recorder_failed">Das Mikrofon konnte nicht verwendet werden.</string>
     <string name="recorder_permission_denied">Für die Aufnahme ist Zugriff auf das Mikrofon nötig.</string>
-    <string name="recorder_open_settings">App-Einstellungen öffnen</string>
+    <string name="open_app_settings">App-Einstellungen öffnen</string>
     <string name="recorder_hint">Leg das Smartphone dorthin, wo das Geräusch ist, und halte still, während es aufnimmt. Aufnahmen enden nach 10 Minuten. Der Bildschirm bleibt an; verlässt du ihn, endet die Aufnahme.</string>
     <string name="sound_from_pack">Aus dem Klangpaket %1$s.</string>
     <string name="packs">Klangpakete</string>
@@ -452,4 +452,30 @@
     <string name="auto_backup_failed_summary">Der Sicherungsordner ist nicht erreichbar. Wähle ihn erneut.</string>
     <string name="notification_channel_backups__name">Sicherungen</string>
     <string name="notification_channel_backups__description">Erscheint, wenn automatische Sicherungen fehlschlagen.</string>
+    <string name="automation">Automatisierung</string>
+    <string name="automation_off">Aus</string>
+    <string name="automation_no_devices">Keine Geräte</string>
+    <plurals name="automation_device_count">
+        <item quantity="one">%d Gerät</item>
+        <item quantity="other">%d Geräte</item>
+    </plurals>
+    <string name="play_on_connect">Beim Verbinden abspielen…</string>
+    <string name="play_on_connect_title">%1$s beim Verbinden abspielen</string>
+    <string name="play_mixes_on_connect">Mixe abspielen, wenn Geräte sich verbinden</string>
+    <string name="play_mixes_on_connect_summary">Ein Bluetooth-Gerät spielt beim Verbinden seinen Mix, außer es läuft schon einer</string>
+    <string name="devices">Geräte</string>
+    <string name="add_device">Gerät hinzufügen</string>
+    <string name="choose_device">Gerät auswählen</string>
+    <string name="remove_device">%1$s entfernen</string>
+    <string name="device_plays">Spielt %1$s</string>
+    <string name="device_plays_not_paired">Spielt %1$s · Nicht gekoppelt</string>
+    <string name="device_not_paired">Nicht gekoppelt</string>
+    <string name="move_device_title">%1$s verschieben?</string>
+    <string name="move_device_text">%1$s spielt %2$s. Ein Gerät spielt einen Mix, also spielt es dann %3$s.</string>
+    <string name="move">Verschieben</string>
+    <string name="allow">Erlauben</string>
+    <string name="bluetooth_permission_missing">Berechtigung fehlt</string>
+    <string name="bluetooth_permission_needed">Hush braucht die Berechtigung „Geräte in der Nähe“, um deine Bluetooth-Geräte zu sehen.</string>
+    <string name="bluetooth_off">Bluetooth ist aus.</string>
+    <string name="no_audio_devices">Keine gekoppelten Kopfhörer, Lautsprecher oder Autoradios.</string>
 </resources>

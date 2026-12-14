@@ -1,6 +1,7 @@
 package com.nordinary.hush.backup
 
 import com.nordinary.hush.data.models.AlarmDto
+import com.nordinary.hush.data.models.DeviceTriggerDto
 import com.nordinary.hush.data.models.UserSoundDto
 import com.nordinary.hush.models.Preset
 
@@ -15,11 +16,13 @@ class LibraryState(
   val alarms: List<AlarmDto>,
   val favourites: Set<String>,
   val installedPacks: Map<String, Int>,
+  val devices: List<DeviceTriggerDto> = emptyList(),
 )
 
 /**
  * What restoring a backup changes. A merge keeps what the backup lacks and takes the backup's version of what both
- * hold; a replace keeps nothing. A backup of [mixesOnly] leaves the sounds, alarms and favourites alone.
+ * hold; a replace keeps nothing. A backup of [mixesOnly] leaves the sounds, alarms, favourites and devices alone; devices of deleted mixes go
+ * in every case.
  */
 class RestorePlan private constructor(
   /** All mixes after the restore, in their order. */
@@ -35,6 +38,8 @@ class RestorePlan private constructor(
   val favourites: Set<String>,
   /** Packs of the backup that are missing or installed in an older version. */
   val missingPacks: List<BackupPack>,
+  /** All devices that play a mix after the restore. */
+  val devices: List<DeviceTriggerDto>,
 ) {
 
   companion object {
@@ -53,10 +58,17 @@ class RestorePlan private constructor(
       val currentNames = current.presets.associate { it.id to it.name }
       val renamed = presets.filter { preset -> currentNames[preset.id]?.let { it != preset.name } == true }
       val deletedPresetIds = currentNames.keys - presetIds
+      val backupDevices = backup.devices.map { DeviceTriggerDto(it.address, it.name, it.presetId) }
+      val devices = when {
+        mixesOnly -> current.devices
+        merge -> (current.devices.associateBy { it.address } + backupDevices.associateBy { it.address }).values
+        else -> backupDevices
+      }.filter { it.presetId in presetIds }
+
       if (mixesOnly) {
         return RestorePlan(
           presets, deletedPresetIds, renamed, emptyList(), emptyList(), emptyList(), emptySet(), current.favourites,
-          emptyList(),
+          emptyList(), devices,
         )
       }
 
@@ -88,6 +100,7 @@ class RestorePlan private constructor(
         deletedAlarmIds = deletedAlarmIds,
         favourites = if (merge) current.favourites + backup.favourites else backup.favourites,
         missingPacks = backup.packs.filter { (current.installedPacks[it.id] ?: 0) < it.version },
+        devices = devices,
       )
     }
 

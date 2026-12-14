@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -27,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.BuildConfig
 import com.nordinary.hush.R
 import com.nordinary.hush.repository.UserSoundSource
+import com.nordinary.hush.ui.automation.AutomationPage
 import com.nordinary.hush.ui.components.ActionRow
 import com.nordinary.hush.ui.components.DetailScaffold
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
@@ -47,6 +49,7 @@ enum class SettingsPage(@StringRes val title: Int, @DrawableRes val icon: Int, v
   PRESETS(R.string.presets, R.drawable.sym_library_music),
   SOUNDS(R.string.sounds, R.drawable.sym_graphic_eq),
   ALARMS(R.string.alarms, R.drawable.sym_alarm),
+  AUTOMATION(R.string.automation, R.drawable.sym_bluetooth),
   BACKUP(R.string.backup_and_restore, R.drawable.sym_settings_backup_restore),
   ABOUT(R.string.about, R.drawable.sym_info),
   RECORDINGS(R.string.recordings, R.drawable.sym_mic, parent = SOUNDS),
@@ -88,6 +91,7 @@ internal fun pageSummaries(viewModel: SettingsViewModel): Map<SettingsPage, Stri
   val alarms by viewModel.alarms.collectAsStateWithLifecycle()
   val freesoundKey by viewModel.freesoundApiKey.collectAsStateWithLifecycle()
   val lastBackupAt by viewModel.lastBackupAt.collectAsStateWithLifecycle()
+  val automation by viewModel.automation.collectAsStateWithLifecycle()
 
   return mapOf(
     SettingsPage.APPEARANCE to stringResource(
@@ -113,6 +117,13 @@ internal fun pageSummaries(viewModel: SettingsViewModel): Map<SettingsPage, Stri
     ),
     SettingsPage.ALARMS to alarms?.let {
       stringResource(R.string.alarms_settings_summary, it.snoozeMinutes, it.ringerMaxMinutes)
+    },
+    SettingsPage.AUTOMATION to automation?.let {
+      when {
+        !it.enabled -> stringResource(R.string.automation_off)
+        it.devices == 0 -> stringResource(R.string.automation_no_devices)
+        else -> pluralStringResource(R.plurals.automation_device_count, it.devices, it.devices)
+      }
     },
     SettingsPage.BACKUP to
       (
@@ -199,6 +210,7 @@ fun SettingsPageScreen(
           SettingsPage.FREESOUND_SOUNDS -> UserSoundsPage(UserSoundSource.FREESOUND, soundActions)
           SettingsPage.FREESOUND -> FreesoundPage(viewModel)
           SettingsPage.ALARMS -> AlarmsPage(viewModel)
+          SettingsPage.AUTOMATION -> AutomationPage()
           SettingsPage.BACKUP -> BackupPage()
           SettingsPage.ABOUT -> AboutPage(viewModel, onOpenLicenses)
         }

@@ -7,6 +7,7 @@ import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.models.SoundInfo
+import com.nordinary.hush.repository.DeviceTriggerRepository
 import com.nordinary.hush.repository.PresetRepository
 import com.nordinary.hush.repository.PresetShortcuts
 import com.nordinary.hush.repository.SoundRepository
@@ -28,6 +29,7 @@ import javax.inject.Inject
 class PresetsViewModel @Inject constructor(
   @ApplicationContext private val context: Context,
   soundRepository: SoundRepository,
+  deviceTriggers: DeviceTriggerRepository,
   private val presetRepository: PresetRepository,
   private val shortcuts: PresetShortcuts,
   private val controller: SoundPlaybackService.Controller,
@@ -36,12 +38,16 @@ class PresetsViewModel @Inject constructor(
   /**
    * The saved presets in their order, or null until they load.
    */
-  val presets: StateFlow<List<PresetItem>?> = combine(presetRepository.listFlow(), soundRepository.listInfo()) {
-      presets,
-      library,
-    ->
+  val presets: StateFlow<List<PresetItem>?> = combine(
+    presetRepository.listFlow(),
+    soundRepository.listInfo(),
+    deviceTriggers.listFlow(),
+  ) { presets, library, triggers ->
     val sounds = library.associateBy { it.id }
-    presets.map { preset -> PresetItem(preset, preset.soundStates.keys.mapNotNull(sounds::get)) }
+    val devices = triggers.groupBy({ it.presetId }, { it.name })
+    presets.map { preset ->
+      PresetItem(preset, preset.soundStates.keys.mapNotNull(sounds::get), devices[preset.id].orEmpty())
+    }
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
   val activePresetId: StateFlow<String?> = controller.getCurrentPreset().map { it?.id }
@@ -135,9 +141,10 @@ class PresetsViewModel @Inject constructor(
   }
 
   /**
-   * A saved preset with the library's info on its sounds; sounds missing from the library are left out.
+   * A saved preset with the library's info on its sounds and the names of the devices that play it on connect;
+   * sounds missing from the library are left out.
    */
-  data class PresetItem(val preset: Preset, val sounds: List<SoundInfo>)
+  data class PresetItem(val preset: Preset, val sounds: List<SoundInfo>, val devices: List<String>)
 
   private companion object {
     const val STOP_TIMEOUT_MILLIS = 5000L

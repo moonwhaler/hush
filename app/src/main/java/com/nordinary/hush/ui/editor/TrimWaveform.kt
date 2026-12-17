@@ -1,5 +1,11 @@
 package com.nordinary.hush.ui.editor
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -35,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -56,7 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.nordinary.hush.R
 import com.nordinary.hush.ui.theme.glassOr
 import com.nordinary.hush.useraudio.AudioScan
-import com.nordinary.hush.useraudio.LoopFinder
+import com.nordinary.hush.useraudio.LoopEdge
 import com.nordinary.hush.useraudio.LoopRange
 import com.nordinary.hush.useraudio.bucketPeaks
 import java.util.Locale
@@ -73,16 +80,18 @@ import kotlin.math.sin
 /**
  * The recording's waveform with the loop marked on it. Dragging an edge of the loop trims it, dragging inside the
  * loop slides it, two fingers zoom and a double tap switches between the whole file and the loop; while zoomed, a
- * drag outside the loop scrolls. A released edge moves to a clearly quieter moment close by. While the preview
- * plays, a line marks what is heard.
+ * drag outside the loop scrolls. [onEdgeReleased] runs when the user lets go of an edge. While the preview plays, a
+ * line marks what is heard; while [finding], a light sweeps across the waveform.
  */
 @Composable
 internal fun TrimWaveform(
   scan: AudioScan,
   loop: LoopRange,
   previewing: Boolean,
+  finding: Boolean,
   progress: () -> Float?,
   onLoopChange: (start: Double, end: Double) -> Unit,
+  onEdgeReleased: (LoopEdge) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val duration = scan.durationSeconds
@@ -100,6 +109,17 @@ internal fun TrimWaveform(
     while (previewing) {
       withFrameNanos { playhead = progress() }
     }
+  }
+
+  val sweep = if (finding) {
+    rememberInfiniteTransition(label = "sweep").animateFloat(
+      initialValue = 0F,
+      targetValue = 1F,
+      animationSpec = infiniteRepeatable(tween(SWEEP_MILLIS, easing = LinearEasing), RepeatMode.Restart),
+      label = "sweep",
+    )
+  } else {
+    null
   }
 
   val colors = MaterialTheme.colorScheme
@@ -161,7 +181,7 @@ internal fun TrimWaveform(
 
                 Grip.LOOP -> {
                   slide += seconds
-                  val step = (slide / LoopRange.STEP).roundToInt() * LoopRange.STEP
+                  val step = (slide / SLIDE_STEP).roundToInt() * SLIDE_STEP
                   val shift = step.coerceIn(-atDown.start, duration - atDown.crossfade - atDown.end)
                   onLoopChange(atDown.start + shift, atDown.end + shift)
                 }
@@ -215,22 +235,8 @@ internal fun TrimWaveform(
 
             val released = currentLoop
             when (active) {
-              Grip.START -> {
-                val snapped = LoopFinder.quietPointNear(scan.peaks, released.start).coerceIn(startBounds(released.end))
-                if (abs(snapped - released.start) >= LoopRange.STEP / 2) {
-                  onLoopChange(snapped, released.end)
-                  haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                }
-              }
-
-              Grip.END -> {
-                val snapped = LoopFinder.quietPointNear(scan.peaks, released.end).coerceIn(endBounds(released.start))
-                if (abs(snapped - released.end) >= LoopRange.STEP / 2) {
-                  onLoopChange(released.start, snapped)
-                  haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                }
-              }
-
+              Grip.START -> onEdgeReleased(LoopEdge.START)
+              Grip.END -> onEdgeReleased(LoopEdge.END)
               else -> Unit
             }
 
@@ -253,6 +259,7 @@ internal fun TrimWaveform(
         drawHandle(inset + viewport.xOf(loop.start, area), colors.primary, colors.onPrimary)
         drawHandle(inset + viewport.xOf(loop.end, area), colors.primary, colors.onPrimary)
         playhead?.let { drawPlayhead(it, loop, viewport, area, inset, colors.onSurface) }
+        sweep?.let { drawSweep(it.value, colors.primary) }
         if (viewport.zoomed) drawScrollIndicator(viewport, duration, area, inset, colors.onSurface)
 
         val dragged = when (grip) {
@@ -470,6 +477,21 @@ private fun DrawScope.drawPlayhead(
   }
 }
 
+/**
+ * A soft band of light at [position], from 0 to 1, across the waveform.
+ */
+private fun DrawScope.drawSweep(position: Float, color: Color) {
+  val band = size.width * SWEEP_WIDTH
+  val x = -band + position * (size.width + band)
+  drawRect(
+    Brush.horizontalGradient(
+      listOf(Color.Transparent, color.copy(alpha = SWEEP_ALPHA), Color.Transparent),
+      startX = x,
+      endX = x + band,
+    ),
+  )
+}
+
 private fun DrawScope.drawPlayheadLine(x: Float, color: Color, alpha: Float) {
   drawRect(color.copy(alpha = alpha), Offset(x - 1.dp.toPx(), 0F), Size(2.dp.toPx(), size.height))
 }
@@ -505,6 +527,10 @@ private val BARS_BOTTOM = 16.dp
 private val GRIP_WIDTH = 10.dp
 private val GRIP_HEIGHT = 36.dp
 private const val EDGE_PAN = 0.02
+private const val SLIDE_STEP = 0.1
+private const val SWEEP_MILLIS = 1400
+private const val SWEEP_WIDTH = 0.35F
+private const val SWEEP_ALPHA = 0.22F
 private const val MIN_VIEW_SECONDS = 4.0
 private const val WHOLE_FILE_SECONDS = 60.0
 private const val LOOP_MARGIN = 0.15

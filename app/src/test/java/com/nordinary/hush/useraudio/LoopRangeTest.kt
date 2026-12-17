@@ -9,7 +9,7 @@ class LoopRangeTest {
   @Test
   fun constrainedTo_keepsTheCrossfadeInsideTheFile() {
     val range = LoopRange(0.0, 30.0, 3.0).constrainedTo(31.25)
-    assertRange(LoopRange(0.0, 28.2, 3.0), range)
+    assertRange(LoopRange(0.0, 28.25, 3.0), range)
     assertTrue(range.end + range.crossfade <= 31.25)
   }
 

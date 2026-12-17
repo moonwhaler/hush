@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -55,6 +57,7 @@ import com.nordinary.hush.ui.components.rememberSliderState
 import com.nordinary.hush.ui.nav.EditorRoute
 import com.nordinary.hush.ui.theme.glassOr
 import com.nordinary.hush.useraudio.LoopRange
+import com.nordinary.hush.useraudio.SeamQuality
 import java.util.UUID
 
 @Composable
@@ -149,7 +152,17 @@ private fun BoxScope.EditorContent(
           modifier = Modifier.fillMaxWidth(),
         )
 
-        TrimWaveform(current.scan, loop, previewing, viewModel::previewProgress, onLoopChange = viewModel::setLoop)
+        val finding by viewModel.isFinding.collectAsStateWithLifecycle()
+        TrimWaveform(
+          current.scan,
+          loop,
+          previewing,
+          finding,
+          viewModel::previewProgress,
+          onLoopChange = viewModel::setLoop,
+          onEdgeReleased = viewModel::snapEdge,
+        )
+
         FilledTonalButton(onClick = viewModel::togglePreview, modifier = Modifier.fillMaxWidth()) {
           Icon(
             painterResource(if (previewing) R.drawable.sym_stop_fill else R.drawable.sym_play_arrow_fill),
@@ -161,7 +174,7 @@ private fun BoxScope.EditorContent(
           Text(stringResource(if (previewing) R.string.user_sound_stop_preview else R.string.user_sound_preview))
         }
 
-        LoopControls(loop, viewModel)
+        LoopControls(loop, finding, viewModel)
       }
     }
 
@@ -170,7 +183,9 @@ private fun BoxScope.EditorContent(
 }
 
 @Composable
-private fun LoopControls(loop: LoopRange, viewModel: EditorViewModel) {
+private fun LoopControls(loop: LoopRange, finding: Boolean, viewModel: EditorViewModel) {
+  val found by viewModel.isFoundLoop.collectAsStateWithLifecycle()
+  val quality by viewModel.quality.collectAsStateWithLifecycle()
   val crossfadeLabel = stringResource(R.string.user_sound_crossfade)
   val crossfadeSlider = rememberSliderState(
     loop.crossfade.toFloat(),
@@ -190,10 +205,26 @@ private fun LoopControls(loop: LoopRange, viewModel: EditorViewModel) {
       color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    FilledTonalButton(onClick = viewModel::smoothLoop, modifier = Modifier.padding(top = 12.dp)) {
-      Icon(painterResource(R.drawable.sym_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.width(8.dp))
-      Text(stringResource(R.string.user_sound_smooth_loop))
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.padding(top = 12.dp),
+    ) {
+      FilledTonalButton(onClick = viewModel::findLoop, enabled = !finding) {
+        Icon(painterResource(R.drawable.sym_auto_awesome), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+          stringResource(
+            when {
+              finding -> R.string.user_sound_finding_loop
+              found -> R.string.user_sound_try_another
+              else -> R.string.user_sound_find_loop
+            },
+          ),
+        )
+      }
+
+      quality?.let { SeamChip(it, onClick = viewModel::explainQuality) }
     }
 
     Spacer(Modifier.height(16.dp))
@@ -207,6 +238,39 @@ private fun LoopControls(loop: LoopRange, viewModel: EditorViewModel) {
       modifier = Modifier.semantics { contentDescription = crossfadeLabel },
     )
   }
+}
+
+/**
+ * How alike the two sides of the loop's seam sound; tapping it explains a seam that may be audible.
+ */
+@Composable
+private fun SeamChip(quality: SeamQuality, onClick: () -> Unit) {
+  val colors = MaterialTheme.colorScheme
+  val audible = quality == SeamQuality.VOLUME_CHANGES || quality == SeamQuality.SOUND_CHANGES
+  val (icon, tint) = when {
+    audible -> R.drawable.sym_info to colors.error
+    quality == SeamQuality.SEAMLESS -> R.drawable.sym_check_circle_fill to colors.primary
+    else -> R.drawable.sym_check to colors.secondary
+  }
+
+  AssistChip(
+    onClick = onClick,
+    label = {
+      Text(
+        stringResource(
+          when (quality) {
+            SeamQuality.SEAMLESS -> R.string.user_sound_seam_seamless
+            SeamQuality.SMOOTH -> R.string.user_sound_seam_smooth
+            SeamQuality.VOLUME_CHANGES, SeamQuality.SOUND_CHANGES -> R.string.user_sound_seam_audible
+          },
+        ),
+      )
+    },
+    leadingIcon = {
+      Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+    },
+    colors = AssistChipDefaults.assistChipColors(leadingIconContentColor = tint),
+  )
 }
 
 /**

@@ -1,5 +1,6 @@
 package com.nordinary.hush.useraudio
 
+import com.nordinary.hush.engine.source.recorded.CLIP_SAMPLE_RATE
 import kotlin.math.floor
 import kotlin.math.min
 
@@ -29,7 +30,7 @@ data class LoopRange(val start: Double, val end: Double, val crossfade: Double) 
   }
 
   companion object {
-    const val STEP = 0.1
+    const val STEP = 1.0 / CLIP_SAMPLE_RATE
     const val MIN_LOOP = 5.0
     const val MAX_LOOP = 180.0
     const val MIN_CROSSFADE = 0.5

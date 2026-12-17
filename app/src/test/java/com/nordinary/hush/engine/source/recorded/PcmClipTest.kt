@@ -40,6 +40,24 @@ class PcmClipTest {
     assertEquals(rest, fade, 0.5)
   }
 
+  @Test
+  fun loopWithCrossfade_keepsLevelOfStretchesThatLineUp() {
+    val clip =
+      PcmClip(ShortArray(2 * 48_000) { (sin(2 * PI * 100 * (it / 2) / 48_000) * 20_000).roundToInt().toShort() })
+    val loop = clip.loopWithCrossfade(12_000)
+    for (i in 0 until 12_000 * 2) assertEquals(clip.samples[i].toDouble(), loop.samples[i].toDouble(), 1.0)
+  }
+
+  @Test
+  fun seamCorrelation_isOneForStretchesThatLineUpAndNearZeroForNoise() {
+    val tone =
+      PcmClip(ShortArray(2 * 48_000) { (sin(2 * PI * 100 * (it / 2) / 48_000) * 20_000).roundToInt().toShort() })
+    assertEquals(1.0, tone.seamCorrelation(12_000), 1e-3)
+    val rng = Rng(2)
+    val noise = PcmClip(ShortArray(2 * 48_000) { (rng.nextBipolar() * 10_000).roundToInt().toShort() })
+    assertEquals(0.0, noise.seamCorrelation(12_000), 0.05)
+  }
+
   private fun rmsDb(samples: ShortArray, fromFrame: Int, toFrame: Int): Double {
     var sum = 0.0
     for (i in fromFrame * 2 until toFrame * 2) sum += samples[i].toDouble() * samples[i]

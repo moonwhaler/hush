@@ -69,11 +69,33 @@ class EditorScreenTest {
   @Test
   fun startHandleMovesTheLoop() {
     openEditor()
-    composeRule.onNodeWithText("0:00.0 to 0:10.0", substring = true).assertExists()
-    composeRule
-      .onNode(hasContentDescription(string(R.string.user_sound_loop_start)) and hasSetProgress)
-      .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(3F)) }
-    composeRule.onNodeWithText("0:03.0 to 0:10.0", substring = true).assertExists()
+    setStart(3F)
+    composeRule.onNodeWithText("0:03.0 to", substring = true).assertExists()
+  }
+
+  @Test
+  fun aNewSoundGetsAFoundLoop() {
+    openEditor()
+    composeRule.onNodeWithText(string(R.string.user_sound_try_another)).assertExists()
+    composeRule.onNodeWithText(string(R.string.user_sound_seam_seamless)).assertExists()
+  }
+
+  @Test
+  fun tryAnotherChangesTheLoop() {
+    openEditor()
+    val before = handleSeconds(R.string.user_sound_loop_start) to handleSeconds(R.string.user_sound_loop_end)
+    composeRule.onNodeWithText(string(R.string.user_sound_try_another)).performScrollTo().performClick()
+    composeRule.waitForIdle()
+    val after = handleSeconds(R.string.user_sound_loop_start) to handleSeconds(R.string.user_sound_loop_end)
+    assertNotEquals(before, after)
+  }
+
+  @Test
+  fun movingAnEdgeWhileFindingKeepsTheUsersLoop() {
+    openEditor(seconds = 90, awaitFinder = false)
+    setStart(3F)
+    awaitFinder()
+    assertEquals(3F, handleSeconds(R.string.user_sound_loop_start), 1e-3F)
   }
 
   @Test
@@ -100,21 +122,23 @@ class EditorScreenTest {
     }
 
     composeRule.onNodeWithText("0:02.0 to 0:07.0", substring = true).assertExists()
+    composeRule.onNodeWithText(string(R.string.user_sound_find_loop)).assertExists()
   }
 
   @Test
   fun draggingTheEndShortensTheLoop() {
     openEditor()
+    val before = handleSeconds(R.string.user_sound_loop_end)
     composeRule.onNodeWithContentDescription(string(R.string.user_sound_loop_end))
       .performTouchInput { swipeLeft(startX = centerX, endX = centerX - 200F) }
-    composeRule.onNodeWithText("0:00.0 to 0:10.0", substring = true).assertDoesNotExist()
-    composeRule.onNodeWithText("0:00.0 to 0:0", substring = true).assertExists()
+    composeRule.waitForIdle()
+    assertTrue(handleSeconds(R.string.user_sound_loop_end) < before - 1F)
   }
 
   @Test
-  fun aNewSoundStartsAfterItsLeadingSilence() {
+  fun aNewSoundLoopsAfterItsLeadingSilence() {
     openEditor(seconds = 90, silentSeconds = 3)
-    composeRule.onNodeWithText("0:03.0 to 1:28.0", substring = true).assertExists()
+    assertTrue(handleSeconds(R.string.user_sound_loop_start) >= 3F - 0.05F)
   }
 
   @Test
@@ -130,17 +154,10 @@ class EditorScreenTest {
     assertNotEquals(before, end.getBoundsInRoot().left)
   }
 
-  @Test
-  fun smoothingAnEvenSoundKeepsItsLoop() {
-    openEditor()
-    composeRule.onNodeWithText(string(R.string.user_sound_smooth_loop)).performScrollTo().performClick()
-    composeRule.onNodeWithText(string(R.string.user_sound_smooth_loop_none)).assertExists()
-    composeRule.onNodeWithText("0:00.0 to 0:10.0", substring = true).assertExists()
-  }
-
   private fun openEditor(
     seconds: Int = 12,
     silentSeconds: Int = 0,
+    awaitFinder: Boolean = true,
     route: (sourceUri: String) -> EditorRoute = { EditorRoute(SESSION_ID, UserSoundDto.Kind.IMPORT, it, "Sine") },
   ) {
     writeSine(input, seconds, silentSeconds)
@@ -158,7 +175,27 @@ class EditorScreenTest {
     composeRule.waitUntil(10_000) {
       composeRule.onAllNodesWithText(string(R.string.user_sound_loop)).fetchSemanticsNodes().isNotEmpty()
     }
+
+    if (awaitFinder) awaitFinder()
   }
+
+  private fun awaitFinder() {
+    composeRule.waitUntil(20_000) {
+      composeRule.onAllNodesWithText(string(R.string.user_sound_finding_loop)).fetchSemanticsNodes().isEmpty()
+    }
+  }
+
+  private fun setStart(seconds: Float) {
+    composeRule
+      .onNode(hasContentDescription(string(R.string.user_sound_loop_start)) and hasSetProgress)
+      .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(seconds)) }
+  }
+
+  private fun handleSeconds(label: Int): Float = composeRule
+    .onNode(hasContentDescription(string(label)) and hasSetProgress)
+    .fetchSemanticsNode()
+    .config[SemanticsProperties.ProgressBarRangeInfo]
+    .current
 
   /**
    * Writes [seconds] of a mono 16-bit 220 Hz sine at 48 kHz as a WAV file, silent for its first [silentSeconds].

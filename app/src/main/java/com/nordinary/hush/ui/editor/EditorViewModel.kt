@@ -1,6 +1,7 @@
 package com.nordinary.hush.ui.editor
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
@@ -15,22 +16,31 @@ import com.nordinary.hush.repository.UserSoundRepository
 import com.nordinary.hush.ui.nav.EditorRoute
 import com.nordinary.hush.useraudio.AudioScan
 import com.nordinary.hush.useraudio.AudioScanner
+import com.nordinary.hush.useraudio.DecodedSeamAligner
+import com.nordinary.hush.useraudio.LoopEdge
 import com.nordinary.hush.useraudio.LoopFinder
 import com.nordinary.hush.useraudio.LoopPreview
 import com.nordinary.hush.useraudio.LoopRange
+import com.nordinary.hush.useraudio.LoopSearch
 import com.nordinary.hush.useraudio.OpusFileWriter
 import com.nordinary.hush.useraudio.OriginalAudio
 import com.nordinary.hush.useraudio.RangeDecoder
+import com.nordinary.hush.useraudio.SeamQuality
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -38,8 +48,8 @@ import java.io.IOException
 import java.text.DateFormat
 import java.util.*
 import javax.inject.Inject
-import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 @HiltViewModel
@@ -52,9 +62,19 @@ class EditorViewModel @Inject constructor(
   private val args = savedStateHandle.toRoute<EditorRoute>()
   private val source = userSoundSource(context, args.sessionId)
   private val preview = LoopPreview(context)
+  private val aligner = DecodedSeamAligner(source)
   private var scan: AudioScan? = null
+  private var search: LoopSearch? = null
   private var previewJob: Job? = null
+  private var findJob: Job? = null
+  private var snapJob: Job? = null
   private var isSaved = false
+
+  /**
+   * The loops the finder found, best first, and the one the user is on.
+   */
+  private var candidates = emptyList<LoopRange>()
+  private var candidateIndex = 0
 
   /**
    * The loop of the sound being edited as it was saved, or null for a new sound.
@@ -74,6 +94,20 @@ class EditorViewModel @Inject constructor(
 
   private val isPreviewingFlow = MutableStateFlow(false)
   val isPreviewing: StateFlow<Boolean> = isPreviewingFlow
+
+  private val isFindingFlow = MutableStateFlow(false)
+  val isFinding: StateFlow<Boolean> = isFindingFlow
+
+  private val appliedFlow = MutableStateFlow<LoopRange?>(null)
+
+  /**
+   * Whether the loop is one the finder picked, so the next search offers another.
+   */
+  val isFoundLoop: StateFlow<Boolean> = combine(rangeFlow, appliedFlow, ::isFound)
+    .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+  val quality: StateFlow<SeamQuality?> = rangeFlow.map { range -> range?.let { search?.quality(it) } }
+    .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
   private val messagesFlow = MutableSharedFlow<Int>(extraBufferCapacity = 1)
   val messages: SharedFlow<Int> = messagesFlow
@@ -98,39 +132,87 @@ class EditorViewModel @Inject constructor(
    */
   fun previewProgress(): Float? = preview.progress()
 
-  fun setLoop(start: Double, end: Double) = updateRange { LoopRange(start, end, crossfade) }
+  fun setLoop(start: Double, end: Double) {
+    stopSearches()
+    updateRange { LoopRange(start, end, crossfade) }
+  }
 
   fun setCrossfade(seconds: Double) {
+    stopSearches()
     crossfade = seconds
     updateRange { it.copy(crossfade = seconds) }
   }
 
   /**
-   * Moves the loop end to where the crossfade blends most smoothly into the loop's start, or tells the user that the
-   * current end already is that point.
+   * Moves the loop [edge] the user let go of to where the seam sounds most alike nearby.
    */
-  fun smoothLoop() {
-    val scan = scan ?: return
-    val range = rangeFlow.value ?: return
-    val end = LoopFinder.smoothLoopEnd(scan.peaks, range, scan.durationSeconds)
-    if (abs(end - range.end) < LoopRange.STEP / 2) {
-      messagesFlow.tryEmit(R.string.user_sound_smooth_loop_none)
-    } else {
-      setLoop(range.start, end)
+  fun snapEdge(edge: LoopEdge) {
+    val search = search ?: return
+    val before = rangeFlow.value ?: return
+    snapJob?.cancel()
+    snapJob = viewModelScope.launch {
+      try {
+        val snapped = withContext(Dispatchers.Default) { search.snap(before, edge, aligner) }
+        if (rangeFlow.value == before && snapped != before) {
+          stopPreview()
+          rangeFlow.value = snapped
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(LOG_TAG, "snapEdge: failed to read the audio", e)
+      }
+    }
+  }
+
+  /**
+   * Applies the best loop the finder found, or the next one while a found loop is applied, and plays its seam.
+   */
+  fun findLoop() {
+    if (candidates.isEmpty()) {
+      find(playSeam = true)
+      return
+    }
+
+    val onFoundLoop = isFound(rangeFlow.value, appliedFlow.value)
+    candidateIndex = if (onFoundLoop) (candidateIndex + 1) % candidates.size else 0
+    applyCandidate(playSeam = true)
+  }
+
+  /**
+   * Tells the user why the seam may be audible.
+   */
+  fun explainQuality() {
+    when (quality.value) {
+      SeamQuality.VOLUME_CHANGES -> messagesFlow.tryEmit(R.string.user_sound_seam_volume_hint)
+      SeamQuality.SOUND_CHANGES -> messagesFlow.tryEmit(R.string.user_sound_seam_sound_hint)
+      else -> Unit
     }
   }
 
   fun togglePreview() {
     if (isPreviewingFlow.value) {
       stopPreview()
-      return
+    } else {
+      startPreview(stopAfter = null)
     }
+  }
 
+  /**
+   * Plays the loop from [PREVIEW_LEAD_IN] before its seam, until the user stops it or for [stopAfter].
+   */
+  private fun startPreview(stopAfter: Duration?) {
     val range = rangeFlow.value ?: return
+    stopPreview()
     isPreviewingFlow.value = true
     previewJob = viewModelScope.launch {
       try {
         preview.play(decode(range), frames(range.crossfade), PREVIEW_LEAD_IN) { isPreviewingFlow.value = false }
+        if (stopAfter != null) {
+          delay(stopAfter)
+          preview.stop()
+          isPreviewingFlow.value = false
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -184,6 +266,50 @@ class EditorViewModel @Inject constructor(
     }
   }
 
+  private fun find(playSeam: Boolean) {
+    val search = search ?: return
+    val scan = scan ?: return
+    findJob = viewModelScope.launch {
+      isFindingFlow.value = true
+      try {
+        val started = SystemClock.elapsedRealtime()
+        val bounds = LoopFinder.searchBounds(scan, recording = args.kind == UserSoundDto.Kind.RECORDING)
+        val found = withContext(Dispatchers.Default) { search.find(bounds, aligner) }
+        Log.i(LOG_TAG, "find: ${found.size} loops in ${SystemClock.elapsedRealtime() - started} ms")
+        candidates = found
+        candidateIndex = 0
+        if (found.isNotEmpty()) {
+          applyCandidate(playSeam)
+        } else if (playSeam) {
+          messagesFlow.tryEmit(R.string.user_sound_find_loop_none)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.w(LOG_TAG, "find: failed to read the audio", e)
+        if (playSeam) messagesFlow.tryEmit(R.string.user_sound_find_loop_failed)
+      } finally {
+        isFindingFlow.value = false
+      }
+    }
+  }
+
+  private fun applyCandidate(playSeam: Boolean) {
+    val range = candidates[candidateIndex]
+    crossfade = range.crossfade
+    stopPreview()
+    appliedFlow.value = range
+    rangeFlow.value = range
+    if (playSeam) startPreview(stopAfter = PREVIEW_LEAD_IN + SEAM_TAIL)
+  }
+
+  private fun isFound(range: LoopRange?, applied: LoopRange?): Boolean = range != null && range == applied
+
+  private fun stopSearches() {
+    findJob?.cancel()
+    snapJob?.cancel()
+  }
+
   override fun onCleared() {
     preview.release()
     if (!isSaved) source.delete()
@@ -207,11 +333,13 @@ class EditorViewModel @Inject constructor(
     }
 
     this.scan = scan
+    search = LoopSearch(scan.features, scan.durationSeconds)
     loadedRange = args.loop?.constrainedTo(scan.durationSeconds)
     val range = loadedRange ?: LoopFinder.initialRange(scan, recording = args.kind == UserSoundDto.Kind.RECORDING)
     crossfade = range.crossfade
     rangeFlow.value = range
     stateFlow.value = State.Ready(scan)
+    if (loadedRange == null) find(playSeam = false)
   }
 
   private suspend fun copySource() = withContext(Dispatchers.IO) {
@@ -255,5 +383,6 @@ class EditorViewModel @Inject constructor(
   private companion object {
     const val LOG_TAG = "UserSoundEditor"
     val PREVIEW_LEAD_IN = 3.seconds
+    val SEAM_TAIL = 3.seconds
   }
 }

@@ -8,10 +8,16 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * The length, format and peak levels of an audio file. [peaks] holds the peak level of every
+ * The length, format, peak levels and [features] of an audio file. [peaks] holds the peak level of every
  * window of 1 / [PEAKS_PER_SECOND] seconds, from 0 to 1.
  */
-class AudioScan(val sampleRate: Int, val channels: Int, val frames: Long, val peaks: FloatArray) {
+class AudioScan(
+  val sampleRate: Int,
+  val channels: Int,
+  val frames: Long,
+  val peaks: FloatArray,
+  val features: LoopFeatures = LoopFeatures.EMPTY,
+) {
 
   val durationSeconds: Double get() = frames.toDouble() / sampleRate
 
@@ -36,12 +42,21 @@ object AudioScanner {
       var frames = 0L
       var windowFrames = 0
       var windowPeak = 0
+      var featureExtractor: LoopFeatureExtractor? = null
       PcmDecoder.decode(extractor, format, file.name) { pcm, chunkChannels, chunkRate, _ ->
         sampleRate = chunkRate
         channels = chunkChannels
+        val features = featureExtractor ?: LoopFeatureExtractor(chunkRate).also { featureExtractor = it }
         val window = maxOf(1, chunkRate / AudioScan.PEAKS_PER_SECOND)
         while (pcm.remaining() >= chunkChannels) {
-          repeat(chunkChannels) { windowPeak = maxOf(windowPeak, abs(pcm.get().toInt())) }
+          var sum = 0
+          repeat(chunkChannels) {
+            val sample = pcm.get().toInt()
+            sum += sample
+            windowPeak = maxOf(windowPeak, abs(sample))
+          }
+
+          features.add(sum / (chunkChannels * PEAK_SCALE))
           frames++
           if (++windowFrames == window) {
             peaks += windowPeak / PEAK_SCALE
@@ -54,7 +69,7 @@ object AudioScanner {
       }
 
       if (windowFrames > 0) peaks += windowPeak / PEAK_SCALE
-      AudioScan(sampleRate, channels, frames, peaks.toFloatArray())
+      AudioScan(sampleRate, channels, frames, peaks.toFloatArray(), featureExtractor?.build() ?: LoopFeatures.EMPTY)
     } finally {
       extractor.release()
     }

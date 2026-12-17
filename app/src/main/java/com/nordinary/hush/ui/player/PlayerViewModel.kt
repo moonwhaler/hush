@@ -212,7 +212,6 @@ class PlayerViewModel @Inject constructor(
   )
 
   companion object {
-    val TIMER_PRESETS = listOf(15, 30, 45, 60, 90).map { it.minutes }
     val TIMER_EXTENSION = 5.minutes
     private const val STOP_TIMEOUT_MILLIS = 5000L
     private const val KEY_SHEET_OPEN = "sheetOpen"

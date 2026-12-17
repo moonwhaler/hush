@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.BottomSheetDefaults
@@ -37,6 +36,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +46,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -65,25 +63,20 @@ import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
 import com.nordinary.hush.ui.components.ActionRow
-import com.nordinary.hush.ui.components.Moon
 import com.nordinary.hush.ui.components.RowGroup
 import com.nordinary.hush.ui.components.RowGroupDefaults
-import com.nordinary.hush.ui.components.Sun
 import com.nordinary.hush.ui.components.TextInputDialog
 import com.nordinary.hush.ui.components.fadeTop
 import com.nordinary.hush.ui.components.rememberExpandedSheetState
 import com.nordinary.hush.ui.components.rememberSliderState
 import com.nordinary.hush.ui.components.skyBackdrop
-import com.nordinary.hush.ui.components.sunDisc
 import com.nordinary.hush.ui.components.windDown
 import com.nordinary.hush.ui.sounds.SoundTuneSheet
 import com.nordinary.hush.ui.sounds.SpeedBadge
 import com.nordinary.hush.ui.theme.LocalSky
-import com.nordinary.hush.ui.theme.LocalSkyTime
 import com.nordinary.hush.ui.theme.glassOr
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
@@ -135,6 +128,8 @@ internal fun PlayerContent(
   val output = rememberOutputDevice()
   val playing = state == SoundPlayerManager.State.PLAYING
   var customTimer by rememberSaveable { mutableStateOf(false) }
+  var preview by remember { mutableStateOf<Int?>(null) }
+  LaunchedEffect(stopAt) { preview = null }
   var presetNames by remember { mutableStateOf<Set<String>?>(null) }
   val askName: () -> Unit = { scope.launch { presetNames = viewModel.presetNames() } }
   var tuneSoundId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,15 +142,39 @@ internal fun PlayerContent(
       .verticalScroll(scroll)
       .padding(bottom = 16.dp),
   ) {
-    val stopAtMillis = stopAt
+    val timer = timerStatus(preview, remainingMillis)
     PlayerScene(
       name = preset?.name ?: stringResource(R.string.unsaved_preset),
-      status = playerStatus(state, sounds.size, remainingMillis, changed),
+      status = playerStatus(
+        state = state,
+        soundCount = sounds.size,
+        timer = timer ?: stringResource(R.string.sleep_timer_hint).takeUnless { changed },
+        changed = changed,
+      ),
       playing = playing,
-      lit = if (remainingMillis != null && stopAtMillis != null) {
-        remainingShare(stopStart, stopAtMillis, remainingMillis)
-      } else {
-        1F
+      dial = {
+        TimerDial(
+          remainingMillis = remainingMillis,
+          lit = remainingShare(stopStart, stopAt, remainingMillis),
+          playing = playing,
+          preview = preview,
+          state = timer ?: stringResource(R.string.sleep_timer_off_state),
+          onPreview = { preview = it },
+          onSet = { minutes -> if (minutes == 0) viewModel.clearStop() else viewModel.scheduleStop(minutes.minutes) },
+        )
+      },
+      timerActions = {
+        if (remainingMillis != null) {
+          TextButton(onClick = { viewModel.extendStop(PlayerViewModel.TIMER_EXTENSION) }) {
+            Text(stringResource(R.string.sleep_timer_add_five))
+          }
+
+          TextButton(onClick = viewModel::clearStop) { Text(stringResource(R.string.sleep_timer_off)) }
+        }
+
+        TextButton(onClick = { customTimer = true }) {
+          ButtonLabel(R.drawable.sym_timer, stringResource(R.string.sleep_timer_stop_after))
+        }
       },
       onStop = viewModel::stop,
       onTogglePlayback = {
@@ -208,38 +227,6 @@ internal fun PlayerContent(
 
       row {
         ActionRow(title = stringResource(R.string.add_sound_to_mix), icon = R.drawable.sym_add, onClick = onAddSound)
-      }
-    }
-
-    RowGroup(title = stringResource(R.string.sleep_timer), rowColor = rowColor) {
-      row {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
-          if (remainingMillis != null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Text(
-                text = stringResource(R.string.stops_in, formatRemaining(remainingMillis)),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1F),
-              )
-
-              TextButton(onClick = { viewModel.extendStop(PlayerViewModel.TIMER_EXTENSION) }) {
-                Text(stringResource(R.string.sleep_timer_add_five))
-              }
-
-              TextButton(onClick = viewModel::clearStop) { Text(stringResource(R.string.sleep_timer_off)) }
-            }
-          }
-
-          val options = PlayerViewModel.TIMER_PRESETS.map { duration ->
-            TimerOption(formatDuration(duration)) { viewModel.scheduleStop(duration) }
-          } + TimerOption(stringResource(R.string.sleep_timer_custom), R.drawable.sym_timer) { customTimer = true }
-
-          options.chunked(TIMER_COLUMNS).forEach { line ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-              line.forEach { TimerChip(it, Modifier.weight(1F)) }
-            }
-          }
-        }
       }
     }
 
@@ -328,62 +315,24 @@ internal fun PlayerContent(
 }
 
 /**
- * The moon above the mix's [name] and [status], with the stop and play buttons below: the [lit] share of the moon
- * shows. In a daylight sky a sun stands there instead, set by the share that is not lit. On the sky either glows
- * while [playing].
+ * The sleep timer's [dial] above the mix's [name] and [status], with the [timerActions] and the stop and play
+ * buttons below.
  */
 @Composable
 private fun PlayerScene(
   name: String,
   status: String,
   playing: Boolean,
-  lit: Float,
+  dial: @Composable () -> Unit,
+  timerActions: @Composable () -> Unit,
   onStop: () -> Unit,
   onTogglePlayback: () -> Unit,
 ) {
-  val moon = MaterialTheme.colorScheme.primary
-  val sky = LocalSky.current
-  val skyTime = LocalSkyTime.current
-  val glows = playing && sky != null
-  val glowReach = { if (glows) MOON_GLOW_REACH + MOON_GLOW_BREATH * sin(skyTime.floatValue * MOON_GLOW_PACE) else 0F }
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(PLAYER_SCENE_TAG),
   ) {
-    if (sky?.daylight == true) {
-      Sun(
-        set = 1F - lit,
-        color = sunDisc(sky.look.sun, sky.dark).copy(alpha = if (playing) 1F else MOON_PAUSED_ALPHA),
-        horizon = MaterialTheme.colorScheme.onSurface.copy(alpha = HORIZON_ALPHA),
-        glow = glowReach,
-        modifier = Modifier.padding(MOON_GLOW_SPACE).size(MOON_SIZE),
-      )
-    } else {
-      Moon(
-        lit = lit,
-        color = moon.copy(alpha = if (playing) 1F else MOON_PAUSED_ALPHA),
-        modifier = Modifier
-          .padding(MOON_GLOW_SPACE)
-          .size(MOON_SIZE)
-          .drawBehind {
-            val radius = size.minDimension / 2
-            val reach = radius * glowReach()
-            if (reach > radius) {
-              drawCircle(
-                brush = Brush.radialGradient(
-                  radius / reach to moon.copy(alpha = MOON_GLOW_ALPHA),
-                  1F to moon.copy(alpha = 0F),
-                  radius = reach,
-                ),
-                radius = reach,
-              )
-            }
-
-            drawCircle(moon.copy(alpha = MOON_SHADE_ALPHA), radius)
-          },
-      )
-    }
-
+    Box(Modifier.padding(vertical = DIAL_SPACE)) { dial() }
     Text(
       text = name,
       style = MaterialTheme.typography.headlineSmall,
@@ -399,8 +348,9 @@ private fun PlayerScene(
       textAlign = TextAlign.Center,
     )
 
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) { timerActions() }
     Row(
-      Modifier.padding(top = 16.dp),
+      Modifier.padding(top = 8.dp),
       horizontalArrangement = Arrangement.spacedBy(16.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -423,18 +373,6 @@ private fun PlayerScene(
   }
 }
 
-private class TimerOption(val label: String, @DrawableRes val icon: Int? = null, val onClick: () -> Unit)
-
-@Composable
-private fun TimerChip(option: TimerOption, modifier: Modifier = Modifier) {
-  AssistChip(
-    onClick = option.onClick,
-    label = { Text(option.label, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.fillMaxWidth()) },
-    leadingIcon = option.icon?.let { icon -> { Icon(painterResource(icon), null, Modifier.size(18.dp)) } },
-    modifier = modifier,
-  )
-}
-
 @Composable
 private fun ButtonLabel(@DrawableRes icon: Int, text: String) {
   Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
@@ -444,18 +382,9 @@ private fun ButtonLabel(@DrawableRes icon: Int, text: String) {
 
 internal const val PLAYER_SCENE_TAG = "playerScene"
 
-private const val TIMER_COLUMNS = 3
 private val TOP_FADE = 24.dp
 
-private val MOON_SIZE = 120.dp
-private val MOON_GLOW_SPACE = 28.dp
-private const val MOON_PAUSED_ALPHA = 0.5F
-private const val MOON_SHADE_ALPHA = 0.12F
-private const val MOON_GLOW_ALPHA = 0.35F
-private const val MOON_GLOW_REACH = 1.4F
-private const val MOON_GLOW_BREATH = 0.06F
-private const val MOON_GLOW_PACE = 0.9F
-private const val HORIZON_ALPHA = 0.3F
+private val DIAL_SPACE = 12.dp
 
 @Composable
 private fun VolumeRow(
@@ -566,6 +495,18 @@ private fun DurationDialog(onConfirm: (Duration) -> Unit, onDismiss: () -> Unit)
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
   )
+}
+
+/**
+ * The sleep timer's part of the status: the [preview] minutes being dragged, else the [remainingMillis], or null
+ * without a timer.
+ */
+@Composable
+private fun timerStatus(preview: Int?, remainingMillis: Long?): String? = when {
+  preview == 0 -> stringResource(R.string.sleep_timer_off_state)
+  preview != null -> stringResource(R.string.stops_in, formatDuration(preview.minutes))
+  remainingMillis != null -> stringResource(R.string.stops_in, formatRemaining(remainingMillis))
+  else -> null
 }
 
 @Composable

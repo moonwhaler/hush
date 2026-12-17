@@ -53,11 +53,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
-import com.nordinary.hush.ui.components.Moon
-import com.nordinary.hush.ui.components.Sun
 import com.nordinary.hush.ui.components.barColor
 import com.nordinary.hush.ui.components.frosted
-import com.nordinary.hush.ui.theme.LocalSky
 import com.nordinary.hush.ui.theme.glassOr
 import com.nordinary.hush.ui.theme.pillOr
 import kotlinx.coroutines.delay
@@ -116,23 +113,15 @@ fun MiniPlayer(
           )
 
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val stopAtMillis = stopAt
-            if (remaining != null && stopAtMillis != null) {
-              val lit = remainingShare(stopStart, stopAtMillis, remaining)
-              if (LocalSky.current?.daylight == true) {
-                Sun(
-                  set = 1F - lit,
-                  color = MaterialTheme.colorScheme.primary,
-                  horizon = MaterialTheme.colorScheme.onSurface.copy(alpha = HORIZON_ALPHA),
-                  modifier = Modifier.size(14.dp),
-                )
-              } else {
-                Moon(lit = lit, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(12.dp))
-              }
-            }
+            if (remaining != null) MiniTimer(remaining, remainingShare(stopStart, stopAt, remaining))
 
             Text(
-              text = playerStatus(state, sounds.size, remaining, changed),
+              text = playerStatus(
+                state = state,
+                soundCount = sounds.size,
+                timer = remaining?.let { stringResource(R.string.stops_in, formatRemaining(it)) },
+                changed = changed,
+              ),
               style = MaterialTheme.typography.bodySmall,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -213,13 +202,13 @@ fun PlayerPanel(
 private val PANEL_WIDTH = 400.dp
 
 private const val APPEAR_MILLIS = 450
-private const val HORIZON_ALPHA = 0.4F
 
 /**
  * The share of a sleep timer that is left: [remainingMillis] of the time between [startMillis] and [stopAtMillis].
- * A timer without a known start counts as just set.
+ * No timer, or one without a known start, counts as just set.
  */
-internal fun remainingShare(startMillis: Long?, stopAtMillis: Long, remainingMillis: Long): Float {
+internal fun remainingShare(startMillis: Long?, stopAtMillis: Long?, remainingMillis: Long?): Float {
+  if (stopAtMillis == null || remainingMillis == null) return 1F
   val total = stopAtMillis - (startMillis ?: return 1F)
   if (total <= 0) return 1F
   return (remainingMillis.toFloat() / total).coerceIn(0F, 1F)
@@ -230,13 +219,13 @@ internal val SoundPlayerManager.State.isShown: Boolean
 
 /**
  * "Changed" while the mix differs from its saved preset, else the number of sounds unless paused; then "Paused" when
- * paused and the time left on the sleep timer when one runs.
+ * paused and the [timer] text when there is one.
  */
 @Composable
 internal fun playerStatus(
   state: SoundPlayerManager.State,
   soundCount: Int,
-  remainingMillis: Long?,
+  timer: String?,
   changed: Boolean,
 ): String {
   val paused = state == SoundPlayerManager.State.PAUSING || state == SoundPlayerManager.State.PAUSED
@@ -246,7 +235,7 @@ internal fun playerStatus(
       !paused -> add(pluralStringResource(R.plurals.sound_count, soundCount, soundCount))
     }
     if (paused) add(stringResource(R.string.paused))
-    if (remainingMillis != null) add(stringResource(R.string.stops_in, formatRemaining(remainingMillis)))
+    if (timer != null) add(timer)
   }
   return parts.joinToString(" · ")
 }

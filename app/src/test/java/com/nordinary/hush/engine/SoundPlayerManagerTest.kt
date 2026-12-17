@@ -2,6 +2,7 @@ package com.nordinary.hush.engine
 
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import com.nordinary.hush.models.Mix
 import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
@@ -31,6 +32,29 @@ class SoundPlayerManagerTest {
 
     listenerMock = mockk(relaxed = true)
     manager = SoundPlayerManager(fakeSoundPlayerFactory, focusManagerMock, listenerMock)
+  }
+
+  @Test
+  fun setSoundSpeed_normalisesAndReachesThePlayer() {
+    manager.playSound("test-sound-id-1")
+    manager.setSoundSpeed("test-sound-id-1", 73)
+
+    assertEquals(0.75F, fakeSoundPlayerFactory.builtInstances.getValue("test-sound-id-1").speed)
+    verify(exactly = 1) { listenerMock.onSoundSpeedChange("test-sound-id-1", 75) }
+    assertEquals(sortedMapOf("test-sound-id-1" to 75), manager.getCurrentMix().speeds)
+  }
+
+  @Test
+  fun playPreset_setsSpeedsAndResetsTheMissingOnes() {
+    manager.playSound("test-sound-id-1")
+    manager.setSoundSpeed("test-sound-id-1", 60)
+    manager.playPreset(
+      Mix(sortedMapOf("test-sound-id-1" to 1F, "test-sound-id-2" to 1F), sortedMapOf("test-sound-id-2" to 140)),
+    )
+
+    assertEquals(1F, fakeSoundPlayerFactory.builtInstances.getValue("test-sound-id-1").speed)
+    assertEquals(1.4F, fakeSoundPlayerFactory.builtInstances.getValue("test-sound-id-2").speed)
+    assertEquals(sortedMapOf("test-sound-id-2" to 140), manager.getCurrentMix().speeds)
   }
 
   @Test
@@ -67,7 +91,7 @@ class SoundPlayerManagerTest {
     manager.setSoundMuted("test-sound-id-1", true)
     assertEquals(0F, soundPlayer.volume)
     verify(exactly = 1) { listenerMock.onMutedSoundsChange(setOf("test-sound-id-1")) }
-    assertEquals(0.5F, manager.getCurrentPreset()["test-sound-id-1"])
+    assertEquals(0.5F, manager.getCurrentMix().volumes["test-sound-id-1"])
 
     manager.setVolume(0.6F)
     assertEquals(0F, soundPlayer.volume)
@@ -77,7 +101,7 @@ class SoundPlayerManagerTest {
     verify(exactly = 1) { listenerMock.onMutedSoundsChange(emptySet()) }
 
     manager.setSoundMuted("test-sound-id-1", true)
-    manager.playPreset(sortedMapOf("test-sound-id-1" to 0.5F))
+    manager.playPreset(Mix(sortedMapOf("test-sound-id-1" to 0.5F)))
     assertEquals(0.6F * 0.5F, soundPlayer.volume)
     verify(exactly = 2) { listenerMock.onMutedSoundsChange(emptySet()) }
   }
@@ -375,7 +399,7 @@ class SoundPlayerManagerTest {
       "test-sound-id-4" to 0.8F,
     )
 
-    manager.playPreset(preset)
+    manager.playPreset(Mix(preset))
 
     val soundPlayer1 = fakeSoundPlayerFactory.builtInstances.getValue("test-sound-id-1")
     assertEquals(SoundPlayer.State.STOPPING, soundPlayer1.state)
@@ -403,13 +427,13 @@ class SoundPlayerManagerTest {
     val factory = FakeSoundPlayer.Factory(setOf("unknown"))
     val manager = SoundPlayerManager(factory, focusManagerMock, listenerMock)
     manager.playSound("test-sound-id-1")
-    manager.playPreset(sortedMapOf("unknown" to 0.5F, "test-sound-id-2" to 0.7F))
+    manager.playPreset(Mix(sortedMapOf("unknown" to 0.5F, "test-sound-id-2" to 0.7F)))
 
     assertEquals(SoundPlayer.State.STOPPING, factory.builtInstances.getValue("test-sound-id-1").state)
     assertEquals(0.7F, factory.builtInstances.getValue("test-sound-id-2").volume)
     assertFalse("unknown" in factory.builtInstances)
     verify(exactly = 0) { listenerMock.onSoundVolumeChange("unknown", any()) }
-    assertEquals(sortedMapOf("test-sound-id-2" to 0.7F), manager.getCurrentPreset())
+    assertEquals(sortedMapOf("test-sound-id-2" to 0.7F), manager.getCurrentMix().volumes)
   }
 
   @Test
@@ -468,7 +492,7 @@ class SoundPlayerManagerTest {
         .setStateTo(spec.currentState)
     }
 
-    val currentPreset = manager.getCurrentPreset()
+    val currentPreset = manager.getCurrentMix().volumes
     specs.forEach { spec ->
       if (spec.expectedInPreset) {
         assertEquals(spec.currentVolume, currentPreset[spec.soundId])
@@ -484,8 +508,8 @@ class SoundPlayerManagerTest {
     manager.playSound("test-sound-id-2")
     manager.stop(false)
     assertEquals(SoundPlayerManager.State.STOPPING, manager.state)
-    assertTrue("test-sound-id-1" in manager.getCurrentPreset())
-    assertTrue("test-sound-id-2" in manager.getCurrentPreset())
+    assertTrue("test-sound-id-1" in manager.getCurrentMix().volumes)
+    assertTrue("test-sound-id-2" in manager.getCurrentMix().volumes)
   }
 
   private fun getAudioFocusListener(): AudioFocusManager.Listener {

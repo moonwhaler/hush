@@ -48,7 +48,7 @@ class RecordedSourceFactory(private val spec: RecordedSpec, private val loader: 
       }
 
       streamed?.second?.await()
-      RecordedSource(bed, layers) { decoding.cancel() }
+      RecordedSource(bed?.let { StretchedBed(it, sampleRate) }, layers) { decoding.cancel() }
     } catch (e: Throwable) {
       decoding.cancel()
       throw e

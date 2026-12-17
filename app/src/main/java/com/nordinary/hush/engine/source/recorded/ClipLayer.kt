@@ -4,7 +4,8 @@ import com.nordinary.hush.engine.source.dsp.Rng
 import kotlin.math.pow
 
 /**
- * Plays one-shot [clips] at random intervals, gains and stereo positions.
+ * Plays one-shot [clips] at random intervals, gains and stereo positions. The speed divides the intervals; the clips
+ * play as recorded.
  */
 internal class ClipLayer(
   private val clips: List<PcmClip>,
@@ -22,13 +23,20 @@ internal class ClipLayer(
   private val rightGain = FloatArray(params.maxOverlap)
   private var lastClip = -1
   private var framesUntilEvent = (rng.nextFloat() * maxGapFrames).toInt()
+  private var speed = 1F
+
+  fun setSpeed(speed: Float) {
+    framesUntilEvent = (framesUntilEvent * this.speed / speed).toInt()
+    this.speed = speed
+  }
 
   fun addTo(out: FloatArray, frames: Int) {
     var done = 0
     while (done < frames) {
       if (framesUntilEvent == 0) {
         startEvent()
-        framesUntilEvent = minGapFrames + (rng.nextFloat() * (maxGapFrames - minGapFrames)).toInt()
+        val gap = minGapFrames + rng.nextFloat() * (maxGapFrames - minGapFrames)
+        framesUntilEvent = (gap / speed).toInt().coerceAtLeast(1)
       }
 
       val chunk = minOf(frames - done, framesUntilEvent)

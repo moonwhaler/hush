@@ -4,6 +4,7 @@ import com.nordinary.hush.data.models.UserSoundDto
 import com.nordinary.hush.engine.SoundLibrary
 import com.nordinary.hush.engine.source.recorded.CLIP_SAMPLE_RATE
 import com.nordinary.hush.models.Credit
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.useraudio.LoopRange
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
@@ -38,6 +39,8 @@ data class BackupManifest(
     presets.forEach { preset ->
       check(preset.id.isNotBlank()) { "blank mix id" }
       check(preset.sounds.values.all { it in 0F..1F }) { "volume out of range in ${preset.id}" }
+      check(preset.speeds.values.all { it in SoundSpeed.MIN..SoundSpeed.MAX }) { "speed out of range in ${preset.id}" }
+      check(preset.speeds.keys.all { it in preset.sounds }) { "speed of a missing sound in ${preset.id}" }
     }
 
     alarms.forEach { alarm ->
@@ -96,8 +99,17 @@ data class BackupManifest(
   }
 }
 
+/**
+ * A saved mix with the volumes of its [sounds] and the [speeds] in percent of those that do not play at
+ * [SoundSpeed.DEFAULT].
+ */
 @Serializable
-data class BackupPreset(val id: String, val name: String, val sounds: Map<String, Float>)
+data class BackupPreset(
+  val id: String,
+  val name: String,
+  val sounds: Map<String, Float>,
+  val speeds: Map<String, Int> = emptyMap(),
+)
 
 @Serializable
 data class BackupAlarm(

@@ -53,6 +53,9 @@ class SoundsViewModel @Inject constructor(
   val soundVolumes: StateFlow<Map<String, Float>> = playbackController.getSoundVolumes()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
 
+  val soundSpeeds: StateFlow<Map<String, Int>> = playbackController.getSoundSpeeds()
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyMap())
+
   val isHintDismissed: StateFlow<Boolean> = settings.isSoundsHintDismissedFlow()
     .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
@@ -90,6 +93,8 @@ class SoundsViewModel @Inject constructor(
   }
 
   fun setVolume(soundId: String, volume: Float) = playbackController.setSoundVolume(soundId, volume)
+
+  fun setSpeed(soundId: String, percent: Int) = playbackController.setSoundSpeed(soundId, percent)
 
   fun setFavourite(soundId: String, favourite: Boolean) = settings.setFavourite(soundId, favourite)
 

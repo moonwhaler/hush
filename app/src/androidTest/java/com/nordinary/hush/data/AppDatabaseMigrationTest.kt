@@ -138,6 +138,20 @@ class AppDatabaseMigrationTest {
     }
   }
 
+  @Test
+  fun migrate7To8_givesPresetsNoSpeeds() {
+    helper.createDatabase(DB_NAME, 7).use { db ->
+      db.execSQL("INSERT INTO preset (id, name, soundStatesJson, sort_order) VALUES ('p1', 'Rain', '{}', 0)")
+    }
+
+    helper.runMigrationsAndValidate(DB_NAME, 8, true).use { db ->
+      db.query("SELECT sound_speeds_json FROM preset WHERE id = 'p1'").use {
+        it.moveToFirst()
+        assertEquals("{}", it.getString(0))
+      }
+    }
+  }
+
   private companion object {
     const val DB_NAME = "migration-test"
   }

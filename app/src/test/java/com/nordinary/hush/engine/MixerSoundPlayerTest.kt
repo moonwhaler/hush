@@ -170,6 +170,17 @@ class MixerSoundPlayerTest {
   }
 
   @Test
+  fun setSpeed_reachesTheSourceBeforeAndAfterItsVoiceExists() {
+    val player = player()
+    player.setSpeed(0.5F)
+    player.play()
+    assertEquals(0.5F, source.lastSpeed)
+
+    player.setSpeed(1.25F)
+    assertEquals(1.25F, mixer.voices.getValue(1).speed)
+  }
+
+  @Test
   fun setAudioAttributes_isForwarded() {
     player().setAudioAttributes(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES)
     assertEquals(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES, mixer.audioAttributes)

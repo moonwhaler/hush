@@ -45,7 +45,9 @@ class RestorePlan private constructor(
   companion object {
     fun of(current: LibraryState, backup: BackupManifest, mode: RestoreMode, mixesOnly: Boolean): RestorePlan {
       val merge = mode == RestoreMode.MERGE
-      val backupPresets = backup.presets.map { Preset(it.id, it.name, it.sounds.toSortedMap()) }
+      val backupPresets = backup.presets.map {
+        Preset(it.id, it.name, it.sounds.toSortedMap(), it.speeds.toSortedMap()).normalized()
+      }
       val presets = if (merge) {
         val byId = backupPresets.associateBy { it.id }
         val currentIds = current.presets.mapTo(HashSet()) { it.id }

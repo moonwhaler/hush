@@ -65,6 +65,10 @@ class AudioMixer(
     send(Engine(MixerEngine.Command.SetGain(voiceId, gain, frames(GAIN_RAMP))))
   }
 
+  override fun setSpeed(voiceId: Int, speed: Float) {
+    send(Engine(MixerEngine.Command.SetSpeed(voiceId, speed)))
+  }
+
   override fun fade(voiceId: Int, target: Float, duration: Duration, end: FadeEnd, onDone: () -> Unit) {
     val seq = nextSeq++
     pendingFades[voiceId] = PendingFade(seq, onDone)

@@ -58,4 +58,14 @@ class PresetSoundRemoverTest {
     }
     coVerify(exactly = 0) { deviceTriggerDao.deleteByPreset("kept") }
   }
+
+  @Test
+  fun removeSounds_dropsTheSpeedsOfRemovedSounds() = runTest {
+    coEvery { presetDao.list() } returns listOf(
+      PresetDto("kept", "Kept", """{"rain":0.5,"user.x":1.0}""", """{"rain":75,"user.x":60}"""),
+    )
+
+    remover.removeSounds(setOf("user.x"))
+    coVerify(exactly = 1) { presetDao.setMix("kept", """{"rain":0.5}""", """{"rain":75}""") }
+  }
 }

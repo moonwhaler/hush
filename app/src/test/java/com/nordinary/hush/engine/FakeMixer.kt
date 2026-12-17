@@ -29,6 +29,10 @@ class FakeMixer : Mixer {
     voices.getValue(voiceId).gain = gain
   }
 
+  override fun setSpeed(voiceId: Int, speed: Float) {
+    voices.getValue(voiceId).speed = speed
+  }
+
   override fun fade(voiceId: Int, target: Float, duration: Duration, end: FadeEnd, onDone: () -> Unit) {
     fades += Fade(voiceId, target, duration, end, onDone)
   }
@@ -41,7 +45,9 @@ class FakeMixer : Mixer {
     released = true
   }
 
-  class Voice(val source: SoundSource, var gain: Float, val onFailure: () -> Unit)
+  class Voice(val source: SoundSource, var gain: Float, val onFailure: () -> Unit) {
+    var speed = 1F
+  }
 
   class Fade(
     val voiceId: Int,

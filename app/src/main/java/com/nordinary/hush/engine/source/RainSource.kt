@@ -48,7 +48,8 @@ class RainSource(private val sampleRate: Int, seed: Long) : Generator(sampleRate
     private var splashDecay = 0F
 
     fun next(): Float {
-      val patterChance = amount * PATTER_RATE / sampleRate
+      val rate = amount * speed / sampleRate
+      val patterChance = rate * PATTER_RATE
       if (rng.nextFloat() < patterChance) {
         val a = rng.nextFloat()
         patterEnvelope += 0.1F + 0.9F * a * a * a
@@ -56,12 +57,12 @@ class RainSource(private val sampleRate: Int, seed: Long) : Generator(sampleRate
         patterFilter.setBandPass(sampleRate, logUniform(600F, 3000F), 1.2F)
       }
 
-      if (rng.nextFloat() < amount * PLINK_RATE / sampleRate) {
+      if (rng.nextFloat() < rate * PLINK_RATE) {
         val a = rng.nextFloat()
         startBubble(logUniform(900F, 2500F), rng.nextFloat(0.003F, 0.008F), 0.1F + 0.3F * a * a)
       }
 
-      if (rng.nextFloat() < amount * CLOSE_RATE / sampleRate) {
+      if (rng.nextFloat() < rate * CLOSE_RATE) {
         startBubble(logUniform(500F, 1600F), rng.nextFloat(0.01F, 0.03F), rng.nextFloat(0.5F, 1F))
         splashEnvelope += rng.nextFloat(0.4F, 1F)
         splashDecay = decayFor(rng.nextFloat(0.003F, 0.008F))

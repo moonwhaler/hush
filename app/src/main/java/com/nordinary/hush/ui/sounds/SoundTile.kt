@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayer
 import com.nordinary.hush.models.SoundInfo
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
 import com.nordinary.hush.ui.components.drawGlow
 import com.nordinary.hush.ui.components.softEdge
@@ -91,13 +92,14 @@ internal fun draggedVolume(start: Float, dragPx: Float, tileWidthPx: Int): Float
  * A sound of the library as a rounded tile with its name below. Tapping toggles the sound, holding it opens
  * [onLongClick], and dragging sideways on a playing tile changes its volume, which shows in place of the name
  * meanwhile. A playing tile is lit: on the sky a glow grows with the volume and breathes, on a flat screen a ring
- * shows the volume.
+ * shows the volume. A playing tile whose [speed] differs from [SoundSpeed.DEFAULT] shows it in a badge.
  */
 @Composable
 fun SoundTile(
   sound: SoundInfo,
   state: SoundPlayer.State?,
   volume: Float,
+  speed: Int,
   favourite: Boolean,
   onClick: () -> Unit,
   onLongClick: () -> Unit,
@@ -130,13 +132,11 @@ fun SoundTile(
 
   val lit by animateFloatAsState(if (active) 1F else 0F, tween(LIGHT_MILLIS))
   val percent = (shownVolume * 100).roundToInt()
-  val stateText = if (active) {
-    stringResource(
-      R.string.sound_playing_at,
-      percent,
-    )
-  } else {
-    stringResource(R.string.sound_stopped)
+  val showSpeed = active && sound.speedAdjustable && speed != SoundSpeed.DEFAULT
+  val stateText = when {
+    showSpeed -> stringResource(R.string.sound_playing_at_speed, percent, speed)
+    active -> stringResource(R.string.sound_playing_at, percent)
+    else -> stringResource(R.string.sound_stopped)
   }
   val louder = stringResource(R.string.louder)
   val quieter = stringResource(R.string.quieter)
@@ -218,6 +218,10 @@ fun SoundTile(
           tint = content,
           modifier = Modifier.size(28.dp),
         )
+      }
+
+      if (showSpeed) {
+        SpeedBadge(speed, description = null, modifier = Modifier.align(Alignment.TopStart).padding(4.dp))
       }
 
       if (favourite) {

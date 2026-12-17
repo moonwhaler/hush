@@ -10,6 +10,12 @@ class ConstantSource(private val value: Float) : SoundSource {
 
   @Volatile var released = false
 
+  @Volatile var lastSpeed = 1F
+
+  override fun setSpeed(speed: Float) {
+    lastSpeed = speed
+  }
+
   override fun render(out: FloatArray, frames: Int) {
     renderCalls++
     out.fill(value, 0, frames * 2)

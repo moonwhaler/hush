@@ -64,6 +64,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.models.SoundGroup
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.nav.EditorRoute
 import com.nordinary.hush.ui.theme.glassOr
@@ -93,6 +94,7 @@ fun SoundsTab(
   val sections by viewModel.sections.collectAsStateWithLifecycle()
   val states by viewModel.soundStates.collectAsStateWithLifecycle()
   val volumes by viewModel.soundVolumes.collectAsStateWithLifecycle()
+  val speeds by viewModel.soundSpeeds.collectAsStateWithLifecycle()
   val query by viewModel.query.collectAsStateWithLifecycle()
   val source by viewModel.source.collectAsStateWithLifecycle()
   val hintDismissed by viewModel.isHintDismissed.collectAsStateWithLifecycle()
@@ -167,6 +169,7 @@ fun SoundsTab(
                 sound = sound,
                 state = states[sound.id],
                 volume = volumes[sound.id] ?: 1F,
+                speed = speeds[sound.id] ?: SoundSpeed.DEFAULT,
                 favourite = sound.id in favourites,
                 onClick = { viewModel.toggle(sound) },
                 onLongClick = { sheetSoundId = sound.id },

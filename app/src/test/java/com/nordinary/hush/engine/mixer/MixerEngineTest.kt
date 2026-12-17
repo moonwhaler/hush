@@ -136,6 +136,14 @@ class MixerEngineTest {
   }
 
   @Test
+  fun setSpeed_reachesTheSource() {
+    val source = ConstantSource(0.5F)
+    engine.apply(MixerEngine.Command.Add(1, source, 1F))
+    engine.apply(MixerEngine.Command.SetSpeed(1, 0.75F))
+    assertEquals(0.75F, source.lastSpeed)
+  }
+
+  @Test
   fun shortFade_hasBoundedSampleSteps() {
     val declick = 720
     engine.apply(MixerEngine.Command.Add(1, ConstantSource(0.8F), 1F))

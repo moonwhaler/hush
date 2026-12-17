@@ -8,6 +8,7 @@ import com.nordinary.hush.data.DeviceTriggerDao
 import com.nordinary.hush.data.PresetDao
 import com.nordinary.hush.data.models.PresetDto
 import com.nordinary.hush.engine.SoundLibrary
+import com.nordinary.hush.models.Mix
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.models.toRoomDto
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -167,18 +168,18 @@ class PresetRepositoryTest {
   }
 
   @Test
-  fun getBySoundStatesFlow() = runTest {
+  fun getByMixFlow() = runTest {
     every {
-      presetDaoMock.getBySoundStatesJsonFlow(any())
+      presetDaoMock.getByMixJsonFlow(any(), any())
     } answers {
-      flowOf(presetDtos.find { it.soundStatesJson == firstArg() })
+      flowOf(presetDtos.find { it.soundStatesJson == firstArg() && it.soundSpeedsJson == secondArg() })
     }
 
     val repository = presetRepository(this)
-    assertNull(repository.getBySoundStatesFlow(sortedMapOf("does not exist" to 0.8F)).firstOrNull())
+    assertNull(repository.getByMixFlow(Mix(sortedMapOf("does not exist" to 0.8F))).firstOrNull())
 
     val expected = presets.random()
-    val actual = repository.getBySoundStatesFlow(expected.soundStates).firstOrNull()
+    val actual = repository.getByMixFlow(expected.mix).firstOrNull()
     assertEquals(expected, actual)
   }
 
@@ -262,6 +263,24 @@ class PresetRepositoryTest {
     assertNull(repository.readFromUrl("hush://preset?v=invalid&n=test&s=${Uri.encode("{}")}"))
     assertNull(repository.readFromUrl("hush://preset?n=test&ps=invalid-json"))
     assertNull(repository.readFromUrl("hush://preset?n=test"))
+  }
+
+  @Test
+  fun readFromUrl_normalisesSpeedsOfTheMix() = runTest {
+    val url = "hush://preset?v=1&n=test&" +
+      "s=${Uri.encode("""{"rain":1.0}""")}&" +
+      "p=${Uri.encode("""{"rain":73,"wind":80}""")}"
+
+    assertEquals(sortedMapOf("rain" to 75), presetRepository(this).readFromUrl(url)?.soundSpeeds)
+  }
+
+  @Test
+  fun writeAsUrl_carriesSpeeds() = runTest {
+    val repository = presetRepository(this)
+    val preset = Preset("test", sortedMapOf("rain" to 1F, "wind" to 0.5F), sortedMapOf("rain" to 60))
+    val read = repository.readFromUrl(repository.writeAsUrl(preset))
+    assertEquals(preset.mix, read?.mix)
+    assertFalse("p=" in repository.writeAsUrl(Preset("test", preset.soundStates)))
   }
 
   @Test

@@ -2,7 +2,8 @@ package com.nordinary.hush.engine.source
 
 /**
  * Base class for procedural sources. It renders frame by frame and calls [control] every
- * [CONTROL_PERIOD] frames, independent of the block size passed to [render].
+ * [CONTROL_PERIOD] frames at speed 1, independent of the block size passed to [render]. The speed scales how often
+ * [control] runs, so everything timed in control ticks moves faster or slower.
  */
 abstract class Generator(sampleRate: Int) : SoundSource {
 
@@ -11,17 +12,27 @@ abstract class Generator(sampleRate: Int) : SoundSource {
    */
   protected val controlRate = sampleRate.toFloat() / CONTROL_PERIOD
 
-  private var framesUntilControl = 0
+  private var controlClock = CONTROL_PERIOD.toFloat()
+
+  /**
+   * The playback speed, 1 being the natural pace.
+   */
+  protected var speed = 1F
+    private set
+
+  final override fun setSpeed(speed: Float) {
+    this.speed = speed
+  }
 
   final override fun render(out: FloatArray, frames: Int) {
     var index = 0
     repeat(frames) {
-      if (framesUntilControl == 0) {
+      if (controlClock >= CONTROL_PERIOD) {
         control()
-        framesUntilControl = CONTROL_PERIOD
+        controlClock -= CONTROL_PERIOD
       }
 
-      framesUntilControl--
+      controlClock += speed
       renderFrame(out, index)
       index += 2
     }

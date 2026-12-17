@@ -2,11 +2,14 @@ package com.nordinary.hush.testing
 
 import com.nordinary.hush.engine.SoundPlayer
 import com.nordinary.hush.engine.SoundPlayerManager
+import com.nordinary.hush.models.Mix
 import com.nordinary.hush.models.Preset
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.service.SoundPlaybackService
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
@@ -17,6 +20,7 @@ class FakePlayback {
 
   private val state = MutableStateFlow(SoundPlayerManager.State.STOPPED)
   private val soundStates = MutableStateFlow<Map<String, SoundPlayer.State>>(emptyMap())
+  val soundSpeeds = MutableStateFlow<Map<String, Int>>(emptyMap())
   val currentPreset = MutableStateFlow<Preset?>(null)
   val presetChanged = MutableStateFlow(false)
 
@@ -25,13 +29,19 @@ class FakePlayback {
     every { getVolume() } returns MutableStateFlow(1F)
     every { getSoundStates() } returns soundStates
     every { getSoundVolumes() } returns soundStates.map { states -> states.mapValues { VOLUME } }
+    every { getSoundSpeeds() } returns soundSpeeds
     every { getMutedSounds() } returns MutableStateFlow(emptySet())
-    every { getCurrentMix() } returns soundStates.map { states -> states.mapValues { VOLUME }.toSortedMap() }
+    every { getCurrentMix() } returns combine(soundStates, soundSpeeds) { states, speeds ->
+      Mix(states.mapValues { VOLUME }.toSortedMap(), SoundSpeed.forSounds(speeds, states.keys))
+    }
     every { getCurrentPreset() } returns currentPreset
     every { isPresetChanged() } returns presetChanged
     every { getStopScheduleMillis() } returns MutableStateFlow<Long?>(null)
     every { playSound(any()) } answers { play(firstArg()) }
     every { stopSound(any()) } answers { stop(firstArg()) }
+    every { setSoundSpeed(any(), any()) } answers {
+      soundSpeeds.update { it + (firstArg<String>() to secondArg<Int>()) }
+    }
     every { playPreset(any()) } answers { firstArg<Preset>().soundStates.keys.forEach(::play) }
     every { pause(any()) } answers { state.value = SoundPlayerManager.State.PAUSED }
     every { resume() } answers { state.value = SoundPlayerManager.State.PLAYING }

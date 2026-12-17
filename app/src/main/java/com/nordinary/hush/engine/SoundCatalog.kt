@@ -78,7 +78,15 @@ object SoundCatalog {
     @StringRes nameRes: Int,
     @StringRes descriptionRes: Int,
     generator: (Int, Long) -> SoundSource,
-  ) = generated(id, SoundGroup.NOISE, nameRes, descriptionRes, R.drawable.ic_sound_noise, generator)
+  ) = generated(
+    id,
+    SoundGroup.NOISE,
+    nameRes,
+    descriptionRes,
+    R.drawable.ic_sound_noise,
+    generator,
+    speedAdjustable = false,
+  )
 
   private fun generated(
     id: String,
@@ -87,7 +95,11 @@ object SoundCatalog {
     @StringRes descriptionRes: Int,
     @DrawableRes iconRes: Int,
     generator: (Int, Long) -> SoundSource,
-  ) = Entry(SoundInfo(id, group, Text.Res(nameRes), Text.Res(descriptionRes), iconRes), Source.Generated(generator))
+    speedAdjustable: Boolean = true,
+  ) = Entry(
+    SoundInfo(id, group, Text.Res(nameRes), Text.Res(descriptionRes), iconRes, speedAdjustable = speedAdjustable),
+    Source.Generated(generator),
+  )
 
   /**
    * A sound recorded from the works in [credits].

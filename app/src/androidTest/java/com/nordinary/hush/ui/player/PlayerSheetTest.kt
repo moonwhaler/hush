@@ -1,5 +1,6 @@
 package com.nordinary.hush.ui.player
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import com.nordinary.hush.R
 import com.nordinary.hush.models.Preset
@@ -90,13 +92,59 @@ class PlayerSheetTest {
   }
 
   @Test
-  fun infoButtonShowsTheDescription() {
+  fun tuneButtonShowsTheDescription() {
     launchHome(HomeTab.SOUNDS).use {
       openSheet()
       composeRule
-        .onNodeWithContentDescription(string(R.string.sound_info, string(R.string.sound_noise_white)))
+        .onNodeWithContentDescription(string(R.string.adjust_sound, string(R.string.sound_noise_white)))
         .performClick()
       composeRule.onNodeWithText(string(R.string.sound_noise_white_description)).assertExists()
+    }
+  }
+
+  @Test
+  fun tuneSheetChangesTheSpeedOfATexture() {
+    playback.play(WIND)
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      composeRule
+        .onNodeWithContentDescription(string(R.string.adjust_sound, string(R.string.sound_texture_wind)))
+        .performScrollTo()
+        .performClick()
+      composeRule.onNode(hasContentDescription(string(R.string.speed)) and hasProgress()).performSemanticsAction(
+        SemanticsActions.SetProgress,
+      ) { it(0.6F) }
+      verify(timeout = 5000) { controller.setSoundSpeed(WIND, 60) }
+      composeRule.onNodeWithContentDescription(string(R.string.speed_percent, 60)).assertExists()
+    }
+  }
+
+  @Test
+  fun tuneSheetOfANoiseHasNoSpeed() {
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      composeRule
+        .onNodeWithContentDescription(string(R.string.adjust_sound, string(R.string.sound_noise_white)))
+        .performClick()
+      composeRule.onNodeWithText(string(R.string.sound_noise_white_description)).assertExists()
+      composeRule.onNode(hasContentDescription(string(R.string.speed)) and hasProgress()).assertDoesNotExist()
+    }
+  }
+
+  @Test
+  fun saveWritesTheChangedSpeedToItsPreset() {
+    playback.play(WIND)
+    playback.soundSpeeds.value = mapOf(WIND to 80)
+    val windMix = Preset("Breeze", sortedMapOf(WHITE_NOISE to FakePlayback.VOLUME, WIND to FakePlayback.VOLUME))
+    runBlocking { presetRepository.save(windMix) }
+    playback.currentPreset.value = windMix
+    playback.presetChanged.value = true
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet(windMix.name)
+      composeRule.onNodeWithText(string(R.string.save)).performScrollTo().performClick()
+      composeRule.waitUntil(5000) {
+        runBlocking { presetRepository.get(windMix.id)?.soundSpeeds } == sortedMapOf(WIND to 80)
+      }
     }
   }
 
@@ -171,6 +219,8 @@ class PlayerSheetTest {
     }
   }
 
+  private fun hasProgress() = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
   private fun openSheet(title: String = string(R.string.unsaved_preset)) {
     composeRule.onNodeWithText(title).performClick()
     composeRule.onNodeWithText(string(R.string.sleep_timer)).assertExists()
@@ -178,5 +228,6 @@ class PlayerSheetTest {
 
   private companion object {
     const val WHITE_NOISE = "noise.white"
+    const val WIND = "texture.wind"
   }
 }

@@ -35,7 +35,9 @@ import com.nordinary.hush.ext.bindServiceCallbackFlow
 import com.nordinary.hush.ext.defaultPreferences
 import com.nordinary.hush.ext.getSerializableCompat
 import com.nordinary.hush.ext.keyFlow
+import com.nordinary.hush.models.Mix
 import com.nordinary.hush.models.Preset
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.repository.PresetRepository
 import com.nordinary.hush.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
@@ -49,7 +51,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.SortedMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
@@ -71,21 +72,23 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   private val prefs by lazy { defaultPreferences() }
   private val soundPlayerStates = mutableMapOf<String, SoundPlayer.State>()
   private val soundPlayerVolumes = mutableMapOf<String, Float>()
+  private val soundPlayerSpeeds = mutableMapOf<String, Int>()
 
   private val soundPlayerManagerStateFlow = MutableStateFlow(SoundPlayerManager.State.STOPPED)
   private val soundPlayerManagerVolumeFlow = MutableStateFlow(1F)
   private val soundPlayerStatesFlow = MutableStateFlow(soundPlayerStates.toMap())
   private val soundPlayerVolumesFlow = MutableStateFlow(soundPlayerVolumes.toMap())
+  private val soundPlayerSpeedsFlow = MutableStateFlow(soundPlayerSpeeds.toMap())
   private val mutedSoundsFlow = MutableStateFlow(emptySet<String>())
-  private val currentSoundStatesFlow = MutableStateFlow(sortedMapOf<String, Float>())
+  private val currentMixFlow = MutableStateFlow(Mix())
   private val originIdFlow = MutableStateFlow<String?>(null)
-  private val playingPresetFlow = combine(currentSoundStatesFlow, originIdFlow, ::Pair)
-    .flatMapLatest { (soundStates, originId) ->
+  private val playingPresetFlow = combine(currentMixFlow, originIdFlow, ::Pair)
+    .flatMapLatest { (mix, originId) ->
       combine(
         originId?.let(presetRepository::getByIdFlow) ?: flowOf(null),
-        presetRepository.getBySoundStatesFlow(soundStates),
+        presetRepository.getByMixFlow(mix),
         soundLibrary.entries,
-      ) { origin, match, _ -> resolvePlayingPreset(soundStates, origin, match) }
+      ) { origin, match, _ -> resolvePlayingPreset(mix, origin, match) }
     }
     .stateIn(lifecycleScope, SharingStarted.WhileSubscribed(), null)
 
@@ -94,8 +97,9 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     soundPlayerManagerVolumeFlow = soundPlayerManagerVolumeFlow,
     soundPlayerStatesFlow = soundPlayerStatesFlow,
     soundPlayerVolumesFlow = soundPlayerVolumesFlow,
+    soundPlayerSpeedsFlow = soundPlayerSpeedsFlow,
     mutedSoundsFlow = mutedSoundsFlow,
-    currentSoundStatesFlow = currentSoundStatesFlow,
+    currentMixFlow = currentMixFlow,
     playingPresetFlow = playingPresetFlow,
   )
 
@@ -236,6 +240,11 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
         soundPlayerManager.setSoundVolume(getSoundIdExtra(intent), volume)
       }
 
+      ACTION_SET_SOUND_SPEED -> soundPlayerManager.setSoundSpeed(
+        getSoundIdExtra(intent),
+        intent.getIntExtra(INTENT_EXTRA_SPEED, SoundSpeed.DEFAULT),
+      )
+
       ACTION_SET_SOUND_MUTED -> soundPlayerManager.setSoundMuted(
         getSoundIdExtra(intent),
         intent.getBooleanExtra(INTENT_EXTRA_MUTED, false),
@@ -285,7 +294,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       ACTION_SAVE_CURRENT_PRESET -> {
         val presetName = intent.getStringExtra(INTENT_EXTRA_PRESET_NAME)
         require(presetName != null) { "$INTENT_EXTRA_PRESET_NAME must not be null" }
-        val preset = Preset(presetName, soundPlayerManager.getCurrentPreset())
+        val preset = Preset(presetName, soundPlayerManager.getCurrentMix())
         lifecycleScope.launch {
           require(!presetRepository.existsByName(preset.name)) { "preset with this name already exists" }
           presetRepository.save(preset)
@@ -358,16 +367,22 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     onCurrentPresetChange()
   }
 
+  override fun onSoundSpeedChange(soundId: String, speed: Int) {
+    soundPlayerSpeeds[soundId] = speed
+    soundPlayerSpeedsFlow.value = soundPlayerSpeeds.toMap()
+    onCurrentPresetChange()
+  }
+
   override fun onMutedSoundsChange(soundIds: Set<String>) {
     mutedSoundsFlow.value = soundIds
   }
 
   /**
-   * Resolves the playing [soundStates] as [Controller.getCurrentPreset] describes; [origin] is the preset the mix was
-   * last started from, [match] a saved preset with exactly these sounds and volumes.
+   * Resolves the playing [mix] as [Controller.getCurrentPreset] describes; [origin] is the preset the mix was last
+   * started from, [match] a saved preset with exactly these sounds, volumes and speeds.
    */
-  private fun resolvePlayingPreset(soundStates: SortedMap<String, Float>, origin: Preset?, match: Preset?) = when {
-    origin != null && soundLibrary.mayPlay(origin)?.soundStates == soundStates -> PlayingPreset(origin, false)
+  private fun resolvePlayingPreset(mix: Mix, origin: Preset?, match: Preset?) = when {
+    origin != null && soundLibrary.mayPlay(origin)?.mix == mix -> PlayingPreset(origin, false)
     match != null -> PlayingPreset(match, false)
     origin != null -> PlayingPreset(origin, true)
     else -> null
@@ -375,7 +390,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
 
   @VisibleForTesting
   fun onCurrentPresetChange() {
-    currentSoundStatesFlow.value = soundPlayerManager.getCurrentPreset()
+    currentMixFlow.value = soundPlayerManager.getCurrentMix()
   }
 
   private fun getSoundIdExtra(intent: Intent): String {
@@ -388,7 +403,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     val preset = intent.extras?.getSerializableCompat(INTENT_EXTRA_PRESET, Preset::class)
     requireNotNull(preset) { "intent extra '${INTENT_EXTRA_PRESET}' is required to send '${intent.action}' command" }
     originIdFlow.value = preset.id
-    soundPlayerManager.playPreset(preset.soundStates)
+    soundPlayerManager.playPreset(preset.mix)
   }
 
   private fun skipPreset(direction: Int) {
@@ -405,7 +420,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       }
 
       originIdFlow.value = nextPreset.id
-      soundPlayerManager.playPreset(nextPreset.soundStates)
+      soundPlayerManager.playPreset(nextPreset.mix)
     }
   }
 
@@ -436,6 +451,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private const val ACTION_SET_VOLUME = "setVolume"
     private const val ACTION_SET_SOUND_VOLUME = "setSoundVolume"
     private const val ACTION_SET_SOUND_MUTED = "setSoundMuted"
+    private const val ACTION_SET_SOUND_SPEED = "setSoundSpeed"
     private const val ACTION_SAVE_CURRENT_PRESET = "saveCurrentPreset"
 
     private const val INTENT_EXTRA_SOUND_ID = "soundId"
@@ -445,6 +461,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private const val INTENT_EXTRA_PRESET_SKIP_DIRECTION = "presetSkipDirection"
     private const val INTENT_EXTRA_VOLUME = "volume"
     private const val INTENT_EXTRA_MUTED = "muted"
+    private const val INTENT_EXTRA_SPEED = "speed"
     private const val INTENT_EXTRA_SKIP_FADE_TRANSITION = "skipFadeTransition"
     private const val INTENT_EXTRA_PRESET_NAME = "presetName"
 
@@ -520,8 +537,9 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     val soundPlayerManagerVolumeFlow: Flow<Float>,
     val soundPlayerStatesFlow: Flow<Map<String, SoundPlayer.State>>,
     val soundPlayerVolumesFlow: Flow<Map<String, Float>>,
+    val soundPlayerSpeedsFlow: Flow<Map<String, Int>>,
     val mutedSoundsFlow: Flow<Set<String>>,
-    val currentSoundStatesFlow: Flow<SortedMap<String, Float>>,
+    val currentMixFlow: Flow<Mix>,
     val playingPresetFlow: Flow<PlayingPreset?>,
   ) : android.os.Binder()
 
@@ -583,6 +601,18 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
         action = ACTION_SET_SOUND_VOLUME
         putExtra(INTENT_EXTRA_SOUND_ID, soundId)
         putExtra(INTENT_EXTRA_VOLUME, volume)
+      }
+    }
+
+    /**
+     * Sends the start command to the service with [ACTION_SET_SOUND_SPEED], with the speed in percent
+     * of the sound's natural pace.
+     */
+    fun setSoundSpeed(soundId: String, percent: Int) {
+      commandSoundPlaybackService(false) {
+        action = ACTION_SET_SOUND_SPEED
+        putExtra(INTENT_EXTRA_SOUND_ID, soundId)
+        putExtra(INTENT_EXTRA_SPEED, percent)
       }
     }
 
@@ -756,6 +786,16 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       }
 
     /**
+     * @return a [Flow] that emits a map of sound ids to their speeds in percent for all sounds managed
+     * by the [SoundPlayerManager] instance being used by the [SoundPlaybackService]. If a sound is
+     * missing from the map, the callers must assume [SoundSpeed.DEFAULT].
+     */
+    fun getSoundSpeeds(): Flow<Map<String, Int>> =
+      context.bindServiceCallbackFlow<SoundPlaybackService, Binder, Map<String, Int>> { binder ->
+        binder.soundPlayerSpeedsFlow
+      }
+
+    /**
      * @return a [Flow] that emits the ids of the sounds that play muted in the [SoundPlayerManager]
      * instance being used by the [SoundPlaybackService].
      */
@@ -763,19 +803,17 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       context.bindServiceCallbackFlow<SoundPlaybackService, Binder, Set<String>> { binder -> binder.mutedSoundsFlow }
 
     /**
-     * @return a [Flow] that emits the ids and volumes of the active sounds in the [SoundPlayerManager]
-     * instance being used by the [SoundPlaybackService].
+     * @return a [Flow] that emits the active sounds with their volumes and speeds in the
+     * [SoundPlayerManager] instance being used by the [SoundPlaybackService].
      */
-    fun getCurrentMix(): Flow<SortedMap<String, Float>> =
-      context.bindServiceCallbackFlow<SoundPlaybackService, Binder, SortedMap<String, Float>> { binder ->
-        binder.currentSoundStatesFlow
-      }
+    fun getCurrentMix(): Flow<Mix> =
+      context.bindServiceCallbackFlow<SoundPlaybackService, Binder, Mix> { binder -> binder.currentMixFlow }
 
     /**
      * @return a [Flow] that emits the saved preset the playing mix belongs to, or `null`. The mix
      * belongs to the preset it was last started from (played, skipped to or saved as) while it has
-     * that preset's playable sounds and volumes; otherwise to a saved preset with exactly its sounds
-     * and volumes; otherwise, changed, to the preset it was started from. Stopping the playback
+     * that preset's playable sounds, volumes and speeds; otherwise to a saved preset with exactly its
+     * sounds, volumes and speeds; otherwise, changed, to the preset it was started from. Stopping the playback
      * forgets that preset.
      */
     fun getCurrentPreset(): Flow<Preset?> =

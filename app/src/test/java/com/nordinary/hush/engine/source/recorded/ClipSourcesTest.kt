@@ -60,6 +60,14 @@ class ClipSourcesTest {
   }
 
   @Test
+  fun layer_dividesGapsBySpeed() {
+    val slow = layer(listOf(clip(100, 1000)), minGap = 0.1F, maxGap = 0.2F).apply { setSpeed(0.5F) }
+    val gaps = eventStarts(slow, seconds = 20).zipWithNext { a, b -> b - a }
+    assertTrue(gaps.size in 49..101)
+    assertTrue(gaps.all { it in 9_600..19_200 })
+  }
+
+  @Test
   fun layer_neverRepeatsAClipImmediately() {
     val clips = listOf(clip(100, 1000), clip(100, 2000), clip(100, 3000))
     val out = renderFrames(source(layer(clips, minGap = 0.05F, maxGap = 0.1F)), 48_000 * 10)

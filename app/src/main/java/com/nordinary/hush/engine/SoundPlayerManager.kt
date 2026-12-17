@@ -3,7 +3,8 @@ package com.nordinary.hush.engine
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import java.util.*
+import com.nordinary.hush.models.Mix
+import com.nordinary.hush.models.SoundSpeed
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.properties.Delegates.observable
 import kotlin.time.Duration
@@ -11,8 +12,8 @@ import kotlin.time.Duration
 /**
  * [SoundPlayerManager] is responsible for managing the state and lifecycle of [SoundPlayer]
  * instances for each and every sound. The class provides methods to set fade-in and fade-out
- * durations and adjust the volumes of all sound players. It also provides methods to play, stop and set volumes of individual sounds, play
- * presets, and pause, resume and stop all sounds.
+ * durations and adjust the volumes of all sound players. It also provides methods to play, stop and set volumes and
+ * speeds of individual sounds, play presets, and pause, resume and stop all sounds.
  *
  * [SoundPlayerManager.State] enum represents playback states of the sound player manager. The
  * manager initialises in [SoundPlayerManager.State.STOPPED] state. There's no terminal state in
@@ -34,6 +35,7 @@ class SoundPlayerManager(
 
   private val soundPlayers = ConcurrentHashMap<String, SoundPlayer>()
   private val soundPlayerVolumes = ConcurrentHashMap<String, Float>()
+  private val soundPlayerSpeeds = ConcurrentHashMap<String, Int>()
   private val mutedSounds = ConcurrentHashMap.newKeySet<String>()
 
   var state by observable(State.STOPPED) { _, oldValue, newValue ->
@@ -116,6 +118,17 @@ class SoundPlayerManager(
     soundPlayerVolumes[soundId] = volume
     soundPlayers[soundId]?.setVolume(playerVolume(soundId))
     listener.onSoundVolumeChange(soundId, volume)
+  }
+
+  /**
+   * Sets the speed of the sound identified by [soundId] in percent of its natural pace, normalised by
+   * [SoundSpeed.normalize].
+   */
+  fun setSoundSpeed(soundId: String, percent: Int) {
+    val speed = SoundSpeed.normalize(percent)
+    soundPlayerSpeeds[soundId] = speed
+    soundPlayers[soundId]?.setSpeed(speed / 100F)
+    listener.onSoundSpeedChange(soundId, speed)
   }
 
   /**
@@ -203,13 +216,11 @@ class SoundPlayerManager(
   }
 
   /**
-   * Plays a set of sounds identified by keys in the [soundStates] map and sets their volumes to the
-   * values in the [soundStates] map, stopping the ones that are not in the [soundStates]. It
-   * ignores sounds that don't exist.
-   *
-   * @param soundStates a map of sound ids to their desired volumes.
+   * Plays the sounds of [mix] at its volumes and speeds, stopping the ones that are not in it. Sounds
+   * without a speed in [mix] play at [SoundSpeed.DEFAULT]. It ignores sounds that don't exist.
    */
-  fun playPreset(soundStates: SortedMap<String, Float>) {
+  fun playPreset(mix: Mix) {
+    val soundStates = mix.volumes
     // start needed sounds before stopping the not-needed ones. Because it is possible that all
     // sounds need to be stopped before any sound in preset is started. It will cause manager to go
     // into stopping state unnecessarily.
@@ -222,6 +233,7 @@ class SoundPlayerManager(
       }
 
       setSoundVolume(soundId, volume)
+      setSoundSpeed(soundId, mix.speeds[soundId] ?: SoundSpeed.DEFAULT)
       if (soundPlayers[soundId]?.state != SoundPlayer.State.PLAYING) {
         playSound(soundId)
       }
@@ -231,17 +243,19 @@ class SoundPlayerManager(
   }
 
   /**
-   * @return a map of ids of the currently active (buffering, playing, pausing or paused) sounds and
-   * their corresponding volumes.
+   * @return the currently active (buffering, playing, pausing or paused) sounds with their volumes
+   * and speeds.
    */
-  fun getCurrentPreset(): SortedMap<String, Float> {
-    return soundPlayers
-      .filterValues {
-        state == State.STOPPING ||
-          (it.state != SoundPlayer.State.STOPPING && it.state != SoundPlayer.State.STOPPED)
-      }
-      .mapValues { soundPlayerVolumes[it.key] ?: 1F }
-      .toSortedMap()
+  fun getCurrentMix(): Mix {
+    val active = soundPlayers.filterValues {
+      state == State.STOPPING ||
+        (it.state != SoundPlayer.State.STOPPING && it.state != SoundPlayer.State.STOPPED)
+    }.keys
+
+    return Mix(
+      volumes = active.associateWith { soundPlayerVolumes[it] ?: 1F }.toSortedMap(),
+      speeds = SoundSpeed.forSounds(soundPlayerSpeeds, active),
+    )
   }
 
   /**
@@ -260,6 +274,7 @@ class SoundPlayerManager(
       p.setFadeOutDuration(fadeOutDuration)
       p.setAudioAttributes(audioAttrs)
       p.setVolume(playerVolume(soundId))
+      p.setSpeed((soundPlayerSpeeds[soundId] ?: SoundSpeed.DEFAULT) / 100F)
       p.setStateChangeListener { onSoundPlayerStateChange(soundId, it) }
     }
     return true
@@ -375,7 +390,7 @@ class SoundPlayerManager(
 
   /**
    * A listener interface for observing changes in the playback state of a [SoundPlayerManager] and
-   * the playback state and volume [SoundPlayer]s it manages.
+   * the playback state, volume and speed of the [SoundPlayer]s it manages.
    */
   interface Listener {
 
@@ -398,6 +413,11 @@ class SoundPlayerManager(
      * Invoked when the volume of a sound player changes.
      */
     fun onSoundVolumeChange(soundId: String, volume: Float)
+
+    /**
+     * Invoked when the speed of a sound player changes, in percent of its natural pace.
+     */
+    fun onSoundSpeedChange(soundId: String, speed: Int)
 
     /**
      * Invoked when sounds are muted or unmuted, with the ids of all muted sounds.

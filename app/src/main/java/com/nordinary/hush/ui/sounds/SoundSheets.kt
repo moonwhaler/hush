@@ -40,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundLibrary
 import com.nordinary.hush.models.SoundInfo
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
 import com.nordinary.hush.ui.components.ActionRow
 import com.nordinary.hush.ui.components.ConfirmDialog
@@ -61,6 +62,7 @@ internal fun SoundSheet(
 ) {
   val states by viewModel.soundStates.collectAsStateWithLifecycle()
   val volumes by viewModel.soundVolumes.collectAsStateWithLifecycle()
+  val speeds by viewModel.soundSpeeds.collectAsStateWithLifecycle()
   val favourites by viewModel.favourites.collectAsStateWithLifecycle()
   val state = states[sound.id]
   val volume = volumes[sound.id] ?: 1F
@@ -86,7 +88,13 @@ internal fun SoundSheet(
       SoundDescription(sound)
 
       if (state.isActive()) {
-        VolumeSlider(volume, onChange = { viewModel.setVolume(sound.id, it) })
+        SoundVolumeSlider(volume, onChange = { viewModel.setVolume(sound.id, it) })
+        if (sound.speedAdjustable) {
+          SoundSpeedSlider(
+            percent = speeds[sound.id] ?: SoundSpeed.DEFAULT,
+            onChange = { viewModel.setSpeed(sound.id, it) },
+          )
+        }
       }
 
       Button(
@@ -239,37 +247,19 @@ internal fun SoundCredits(sound: SoundInfo) {
   }
 }
 
-@Composable
-private fun VolumeSlider(volume: Float, onChange: (Float) -> Unit) {
-  val state = rememberSliderState(volume)
-  Column(Modifier.padding(horizontal = 24.dp)) {
-    Row {
-      Text(stringResource(R.string.volume), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1F))
-      Text(
-        text = stringResource(R.string.percent, (state.value * 100).roundToInt()),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-      )
-    }
-
-    val label = stringResource(R.string.volume)
-    Slider(
-      state = state,
-      onValueChange = {
-        state.value = it
-        onChange(it)
-      },
-      modifier = Modifier.semantics { contentDescription = label },
-    )
-  }
-}
-
 /**
- * The header, description and credits of [sound], as in its sheet on the sounds tab, for the player where its own
- * controls play and mix the sound.
+ * The header, volume, speed, description and credits of [sound], for the player, which mixes the playing sounds.
  */
 @Composable
-internal fun SoundInfoSheet(sound: SoundInfo, onDismiss: () -> Unit, viewModel: SoundsViewModel = hiltViewModel()) {
+internal fun SoundTuneSheet(
+  sound: SoundInfo,
+  volume: Float,
+  speed: Int,
+  onVolumeChange: (Float) -> Unit,
+  onSpeedChange: (Int) -> Unit,
+  onDismiss: () -> Unit,
+  viewModel: SoundsViewModel = hiltViewModel(),
+) {
   val favourites by viewModel.favourites.collectAsStateWithLifecycle()
   val favourite = sound.id in favourites
   ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberExpandedSheetState()) {
@@ -280,6 +270,9 @@ internal fun SoundInfoSheet(sound: SoundInfo, onDismiss: () -> Unit, viewModel: 
         .padding(bottom = 16.dp),
     ) {
       SoundSheetHeader(sound, favourite, onFavourite = { viewModel.setFavourite(sound.id, !favourite) })
+      Spacer(Modifier.height(16.dp))
+      SoundVolumeSlider(volume, onVolumeChange)
+      if (sound.speedAdjustable) SoundSpeedSlider(speed, onSpeedChange)
       SoundDescription(sound)
       SoundCredits(sound)
     }

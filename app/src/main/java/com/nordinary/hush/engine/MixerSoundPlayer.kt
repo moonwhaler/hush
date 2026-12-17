@@ -30,6 +30,7 @@ class MixerSoundPlayer @VisibleForTesting constructor(
   private var fadeInDuration = Duration.ZERO
   private var fadeOutDuration = Duration.ZERO
   private var volume = 1F
+  private var speed = 1F
   private var voiceId: Int? = null
   private var sourceJob: Job? = null
 
@@ -48,6 +49,11 @@ class MixerSoundPlayer @VisibleForTesting constructor(
   override fun setVolume(volume: Float) {
     this.volume = volume
     voiceId?.let { mixer.setGain(it, gain()) }
+  }
+
+  override fun setSpeed(speed: Float) {
+    this.speed = speed
+    voiceId?.let { mixer.setSpeed(it, speed) }
   }
 
   override fun play() {
@@ -97,6 +103,7 @@ class MixerSoundPlayer @VisibleForTesting constructor(
       return
     }
 
+    source.setSpeed(speed)
     val voiceId = mixer.addVoice(source, gain()) { onVoiceFailed() }
     this.voiceId = voiceId
     sourceJob = null

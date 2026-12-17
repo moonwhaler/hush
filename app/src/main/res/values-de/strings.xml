@@ -339,7 +339,11 @@
     <string name="mute_sound">%1$s stummschalten</string>
     <string name="unmute_sound">Stummschaltung von %1$s aufheben</string>
     <string name="remove_sound">%1$s entfernen</string>
-    <string name="sound_info">Über %1$s</string>
+    <string name="adjust_sound">%1$s anpassen</string>
+    <string name="speed">Tempo</string>
+    <string name="speed_percent">Tempo %1$d\u00A0%%</string>
+    <string name="reset_speed">Tempo zurücksetzen</string>
+    <string name="sound_playing_at_speed">Spielt mit %1$d\u00A0%%, Tempo %2$d\u00A0%%</string>
     <string name="edit">Bearbeiten</string>
     <string name="minutes_short">%1$d\u00A0min</string>
     <string name="hours_minutes_short">%1$d\u00A0h %2$d\u00A0min</string>

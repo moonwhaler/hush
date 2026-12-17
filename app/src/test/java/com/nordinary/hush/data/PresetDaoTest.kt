@@ -88,7 +88,7 @@ class PresetDaoTest {
     presets.forEach { presetDao.save(it) }
     presets.forEach { assertEquals(it, presetDao.getById(it.id)) }
     presets.forEach {
-      assertEquals(it, presetDao.getBySoundStatesJsonFlow(it.soundStatesJson).firstOrNull())
+      assertEquals(it, presetDao.getByMixJsonFlow(it.soundStatesJson, it.soundSpeedsJson).firstOrNull())
     }
 
     assertEquals(ordered[1], presetDao.getNext(ordered[0].sortOrder))
@@ -112,13 +112,16 @@ class PresetDaoTest {
   }
 
   @Test
-  fun setSortOrderAndSoundStates() = runTest {
+  fun setSortOrderAndMix() = runTest {
     presets.forEach { presetDao.save(it) }
     presetDao.setSortOrder(ordered[0].id, 10)
-    presetDao.setSoundStates(ordered[1].id, """{"rain":0.5}""")
+    presetDao.setMix(ordered[1].id, """{"rain":0.5}""", """{"rain":75}""")
 
     assertEquals(ordered.drop(1).map { it.id } + ordered[0].id, presetDao.list().map { it.id })
-    assertEquals(ordered[1].copy(soundStatesJson = """{"rain":0.5}"""), presetDao.getById(ordered[1].id))
+    assertEquals(
+      ordered[1].copy(soundStatesJson = """{"rain":0.5}""", soundSpeedsJson = """{"rain":75}"""),
+      presetDao.getById(ordered[1].id),
+    )
   }
 
   @Test

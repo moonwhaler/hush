@@ -32,6 +32,11 @@ interface Mixer {
   fun setGain(voiceId: Int, gain: Float)
 
   /**
+   * Sets the playback speed of a voice's source, 1 being its natural pace.
+   */
+  fun setSpeed(voiceId: Int, speed: Float)
+
+  /**
    * Resumes the voice if it is paused and ramps its fade level to [target] over [duration], then
    * applies [end]. A later [fade] call on the same voice supersedes this one, and then [onDone] is
    * never invoked.

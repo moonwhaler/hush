@@ -147,7 +147,7 @@ class BackupWriter @Inject constructor(
       format = BackupManifest.FORMAT,
       appVersion = BuildConfig.VERSION_NAME,
       createdAt = System.currentTimeMillis(),
-      presets = presets.map { BackupPreset(it.id, it.name, it.soundStates) },
+      presets = presets.map { BackupPreset(it.id, it.name, it.soundStates, it.soundSpeeds) },
       alarms = appDb.alarms().list().map {
         BackupAlarm(it.label, it.isEnabled, it.minuteOfDay, it.weeklySchedule, it.presetId, it.vibrate)
       },

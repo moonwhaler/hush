@@ -7,6 +7,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
 import com.nordinary.hush.data.AppDatabase
 import com.nordinary.hush.engine.SoundLibrary
+import com.nordinary.hush.models.Mix
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.models.toDomainEntity
 import com.nordinary.hush.models.toRoomDto
@@ -88,11 +89,11 @@ class PresetRepository @Inject constructor(
   }
 
   /**
-   * @return a [Flow] that emits the first preset that only contains the given [soundStates].
+   * @return a [Flow] that emits the first preset with exactly the sounds, volumes and speeds of [mix].
    */
-  fun getBySoundStatesFlow(soundStates: SortedMap<String, Float>): Flow<Preset?> {
+  fun getByMixFlow(mix: Mix): Flow<Preset?> {
     return appDb.presets()
-      .getBySoundStatesJsonFlow(gson.toJson(soundStates))
+      .getByMixJsonFlow(gson.toJson(mix.volumes), gson.toJson(mix.speeds))
       .map { it?.toDomainEntity(gson) }
   }
 
@@ -147,8 +148,13 @@ class PresetRepository @Inject constructor(
 
     val name = uri.getQueryParameter(URI_PARAM_NAME) ?: ""
     val soundStatesJson = uri.getQueryParameter(URI_PARAM_SOUND_STATES) ?: return null
+    val soundSpeedsJson = uri.getQueryParameter(URI_PARAM_SOUND_SPEEDS)
     return try {
-      Preset(name, gson.fromJson(soundStatesJson, Preset.GSON_TYPE_SOUND_STATES))
+      val soundStates: SortedMap<String, Float> = gson.fromJson(soundStatesJson, Preset.GSON_TYPE_SOUND_STATES)
+      val soundSpeeds: SortedMap<String, Int>? = soundSpeedsJson?.let {
+        gson.fromJson(it, Preset.GSON_TYPE_SOUND_SPEEDS)
+      }
+      Preset(name, soundStates, soundSpeeds ?: sortedMapOf()).normalized()
     } catch (e: JsonSyntaxException) {
       null
     }
@@ -164,6 +170,14 @@ class PresetRepository @Inject constructor(
       .appendQueryParameter(URI_PARAM_VERSION, URI_VERSION_1)
       .appendQueryParameter(URI_PARAM_NAME, preset.name)
       .appendQueryParameter(URI_PARAM_SOUND_STATES, gson.toJson(preset.soundStates))
+      .apply {
+        if (preset.soundSpeeds.isNotEmpty()) {
+          appendQueryParameter(
+            URI_PARAM_SOUND_SPEEDS,
+            gson.toJson(preset.soundSpeeds),
+          )
+        }
+      }
       .build()
       .toString()
   }
@@ -172,6 +186,7 @@ class PresetRepository @Inject constructor(
     private const val URI_PARAM_VERSION = "v"
     private const val URI_PARAM_NAME = "n"
     private const val URI_PARAM_SOUND_STATES = "s"
+    private const val URI_PARAM_SOUND_SPEEDS = "p"
 
     private const val URI_VERSION_1 = "1"
 

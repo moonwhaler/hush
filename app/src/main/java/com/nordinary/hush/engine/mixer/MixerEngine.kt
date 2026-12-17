@@ -33,6 +33,8 @@ internal class MixerEngine(sampleRate: Int, private val events: Events) {
         volume.start(command.gain, if (active) command.frames else 0)
       }
 
+      is Command.SetSpeed -> voice(command.voiceId)?.source?.setSpeed(command.speed)
+
       is Command.Fade -> voice(command.voiceId)?.let { fadeVoice(it, command) }
     }
   }
@@ -152,6 +154,7 @@ internal class MixerEngine(sampleRate: Int, private val events: Events) {
   sealed interface Command {
     class Add(val voiceId: Int, val source: SoundSource, val gain: Float) : Command
     class SetGain(val voiceId: Int, val gain: Float, val frames: Int) : Command
+    class SetSpeed(val voiceId: Int, val speed: Float) : Command
     class Fade(
       val voiceId: Int,
       val target: Float,

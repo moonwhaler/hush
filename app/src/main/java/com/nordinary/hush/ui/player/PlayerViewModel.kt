@@ -7,8 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayer
 import com.nordinary.hush.engine.SoundPlayerManager
+import com.nordinary.hush.models.Mix
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.models.SoundInfo
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.repository.PresetRepository
 import com.nordinary.hush.repository.SettingsRepository
 import com.nordinary.hush.repository.SoundRepository
@@ -75,11 +77,20 @@ class PlayerViewModel @Inject constructor(
     library,
     controller.getSoundStates(),
     controller.getSoundVolumes(),
+    controller.getSoundSpeeds(),
     controller.getMutedSounds(),
-  ) { library, states, volumes, muted ->
+  ) { library, states, volumes, speeds, muted ->
     library
       .filter { states[it.id].isActive() }
-      .map { PlayingSound(it, states.getValue(it.id), volumes[it.id] ?: 1F, it.id in muted) }
+      .map {
+        PlayingSound(
+          info = it,
+          state = states.getValue(it.id),
+          volume = volumes[it.id] ?: 1F,
+          speed = speeds[it.id] ?: SoundSpeed.DEFAULT,
+          muted = it.id in muted,
+        )
+      }
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), emptyList())
 
   private val _messages = Channel<String>(Channel.BUFFERED)
@@ -108,11 +119,17 @@ class PlayerViewModel @Inject constructor(
   fun saveChanges() = viewModelScope.launch {
     val preset = preset.value ?: return@launch
     val mix = currentMix()
-    if (mix.isEmpty()) return@launch
+    if (mix.volumes.isEmpty()) return@launch
 
     val libraryIds = library.value.mapTo(HashSet()) { it.id }
     val unavailable = preset.soundStates.filterKeys { it !in libraryIds }
-    presetRepository.save(preset.copy(soundStates = (unavailable + mix).toSortedMap()))
+    val unavailableSpeeds = preset.soundSpeeds.filterKeys { it !in libraryIds }
+    presetRepository.save(
+      preset.copy(
+        soundStates = (unavailable + mix.volumes).toSortedMap(),
+        soundSpeeds = (unavailableSpeeds + mix.speeds).toSortedMap(),
+      ),
+    )
     _messages.send(context.getString(R.string.preset_changes_saved, preset.name))
   }
 
@@ -132,6 +149,8 @@ class PlayerViewModel @Inject constructor(
   fun setVolume(volume: Float) = controller.setVolume(volume)
 
   fun setSoundVolume(soundId: String, volume: Float) = controller.setSoundVolume(soundId, volume)
+
+  fun setSoundSpeed(soundId: String, percent: Int) = controller.setSoundSpeed(soundId, percent)
 
   fun setSoundMuted(soundId: String, muted: Boolean) = controller.setSoundMuted(soundId, muted)
 
@@ -170,15 +189,27 @@ class PlayerViewModel @Inject constructor(
    * Saves the playing mix as a new preset named [name], which the mix then belongs to.
    */
   fun saveAsPreset(name: String) = viewModelScope.launch {
-    if (currentMix().isEmpty()) return@launch
+    if (currentMix().volumes.isEmpty()) return@launch
 
     controller.saveCurrentPreset(name)
     _messages.send(context.getString(R.string.preset_saved_as, name))
   }
 
-  private fun currentMix() = sounds.value.associate { it.info.id to it.volume }.toSortedMap()
+  private fun currentMix(): Mix {
+    val sounds = sounds.value
+    return Mix(
+      volumes = sounds.associate { it.info.id to it.volume }.toSortedMap(),
+      speeds = sounds.filter { it.speed != SoundSpeed.DEFAULT }.associate { it.info.id to it.speed }.toSortedMap(),
+    )
+  }
 
-  data class PlayingSound(val info: SoundInfo, val state: SoundPlayer.State, val volume: Float, val muted: Boolean)
+  data class PlayingSound(
+    val info: SoundInfo,
+    val state: SoundPlayer.State,
+    val volume: Float,
+    val speed: Int,
+    val muted: Boolean,
+  )
 
   companion object {
     val TIMER_PRESETS = listOf(15, 30, 45, 60, 90).map { it.minutes }

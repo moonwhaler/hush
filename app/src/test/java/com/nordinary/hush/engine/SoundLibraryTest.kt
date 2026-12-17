@@ -75,6 +75,22 @@ class SoundLibraryTest {
   }
 
   @Test
+  fun mayPlay_keepsTheSpeedsOfTheRemainingSounds() = runTest {
+    val library = SoundLibrary(userSounds, flowOf(emptyList()), backgroundScope)
+    runCurrent()
+    val preset = Preset(
+      "id",
+      "name",
+      sortedMapOf("crickets" to 1F, "user.a" to 0.5F),
+      sortedMapOf(
+        "crickets" to 60,
+        "user.a" to 80,
+      ),
+    )
+    assertEquals(sortedMapOf("user.a" to 80), library.mayPlay(preset)?.soundSpeeds)
+  }
+
+  @Test
   fun entries_listPackSoundsAfterTheCatalog() = runTest {
     val packs = MutableSharedFlow<List<SoundCatalog.Entry>>()
     val library = SoundLibrary(userSounds, packs, backgroundScope)

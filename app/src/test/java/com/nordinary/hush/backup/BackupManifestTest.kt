@@ -12,7 +12,7 @@ class BackupManifestTest {
     val manifest = manifest(
       sounds = listOf(sound(credit = Credit("Rain", "someone", "CC0", "https://l", "https://u"))),
     ).copy(
-      presets = listOf(BackupPreset("a", "Alpha", mapOf("rain" to 0.5F))),
+      presets = listOf(BackupPreset("a", "Alpha", mapOf("rain" to 0.5F), mapOf("rain" to 75))),
       alarms = listOf(BackupAlarm("Wake", true, 420, 0b0111110, "a", vibrate = true)),
       favourites = setOf("rain"),
       settings = mapOf("contrast" to SettingValue(int = 1), "intro" to SettingValue(bool = false)),
@@ -58,6 +58,23 @@ class BackupManifestTest {
   @Test(expected = InvalidBackupException::class)
   fun validate_rejectsVolumesOutOfRange() {
     manifest().copy(presets = listOf(BackupPreset("a", "Alpha", mapOf("rain" to 2F)))).validate()
+  }
+
+  @Test(expected = InvalidBackupException::class)
+  fun validate_rejectsSpeedsOutOfRange() {
+    manifest().copy(presets = listOf(BackupPreset("a", "Alpha", mapOf("rain" to 1F), mapOf("rain" to 200)))).validate()
+  }
+
+  @Test(expected = InvalidBackupException::class)
+  fun validate_rejectsSpeedsOfSoundsOutsideTheMix() {
+    manifest().copy(presets = listOf(BackupPreset("a", "Alpha", mapOf("rain" to 1F), mapOf("wind" to 75)))).validate()
+  }
+
+  @Test
+  fun parse_readsPresetsWithoutSpeeds() {
+    val json = """{"format":1,"appVersion":"1.4.0","createdAt":5,""" +
+      """"presets":[{"id":"a","name":"A","sounds":{"rain":1.0}}]}"""
+    assertEquals(emptyMap<String, Int>(), BackupManifest.parse(json).presets.single().speeds)
   }
 
   @Test

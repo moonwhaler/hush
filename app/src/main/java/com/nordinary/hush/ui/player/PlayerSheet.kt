@@ -62,7 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayerManager
-import com.nordinary.hush.models.SoundInfo
+import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
 import com.nordinary.hush.ui.components.ActionRow
 import com.nordinary.hush.ui.components.Moon
@@ -76,7 +76,8 @@ import com.nordinary.hush.ui.components.rememberSliderState
 import com.nordinary.hush.ui.components.skyBackdrop
 import com.nordinary.hush.ui.components.sunDisc
 import com.nordinary.hush.ui.components.windDown
-import com.nordinary.hush.ui.sounds.SoundInfoSheet
+import com.nordinary.hush.ui.sounds.SoundTuneSheet
+import com.nordinary.hush.ui.sounds.SpeedBadge
 import com.nordinary.hush.ui.theme.LocalSky
 import com.nordinary.hush.ui.theme.LocalSkyTime
 import com.nordinary.hush.ui.theme.glassOr
@@ -136,7 +137,7 @@ internal fun PlayerContent(
   var customTimer by rememberSaveable { mutableStateOf(false) }
   var presetNames by remember { mutableStateOf<Set<String>?>(null) }
   val askName: () -> Unit = { scope.launch { presetNames = viewModel.presetNames() } }
-  var infoSound by remember { mutableStateOf<SoundInfo?>(null) }
+  var tuneSoundId by rememberSaveable { mutableStateOf<String?>(null) }
   val rowColor = glassOr(RowGroupDefaults.sheetRowColor)
   val scroll = rememberScrollState()
 
@@ -186,9 +187,14 @@ internal fun PlayerContent(
             onIconClick = { viewModel.setSoundMuted(sound.info.id, !sound.muted) },
             enabled = !sound.muted,
             showLabel = true,
+            badge = if (sound.info.speedAdjustable && sound.speed != SoundSpeed.DEFAULT) {
+              { SpeedBadge(sound.speed, stringResource(R.string.speed_percent, sound.speed)) }
+            } else {
+              null
+            },
             trailing = {
-              IconButton(onClick = { infoSound = sound.info }) {
-                Icon(painterResource(R.drawable.sym_info), stringResource(R.string.sound_info, name))
+              IconButton(onClick = { tuneSoundId = sound.info.id }) {
+                Icon(painterResource(R.drawable.sym_tune), stringResource(R.string.adjust_sound, name))
               }
 
               IconButton(onClick = { viewModel.remove(sound.info.id) }) {
@@ -289,7 +295,16 @@ internal fun PlayerContent(
     }
   }
 
-  infoSound?.let { SoundInfoSheet(it, onDismiss = { infoSound = null }) }
+  sounds.firstOrNull { it.info.id == tuneSoundId }?.let { sound ->
+    SoundTuneSheet(
+      sound = sound.info,
+      volume = sound.volume,
+      speed = sound.speed,
+      onVolumeChange = { viewModel.setSoundVolume(sound.info.id, it) },
+      onSpeedChange = { viewModel.setSoundSpeed(sound.info.id, it) },
+      onDismiss = { tuneSoundId = null },
+    )
+  }
 
   if (customTimer) {
     DurationDialog(
@@ -454,6 +469,7 @@ private fun VolumeRow(
   muted: Boolean = false,
   enabled: Boolean = true,
   showLabel: Boolean = false,
+  badge: @Composable (() -> Unit)? = null,
   trailing: @Composable (() -> Unit)? = null,
 ) {
   val state = rememberSliderState(volume)
@@ -488,8 +504,16 @@ private fun VolumeRow(
 
     Column(Modifier.weight(1F).padding(start = 8.dp)) {
       if (showLabel) {
-        Row {
-          Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1F))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.weight(1F),
+          ) {
+            Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1F, fill = false))
+            badge?.invoke()
+          }
+
           Text(percent, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
       }

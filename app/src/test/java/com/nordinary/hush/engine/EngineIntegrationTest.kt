@@ -2,6 +2,7 @@ package com.nordinary.hush.engine
 
 import com.nordinary.hush.engine.mixer.AudioMixer
 import com.nordinary.hush.engine.mixer.FakeAudioSink
+import com.nordinary.hush.models.Mix
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -34,9 +35,9 @@ class EngineIntegrationTest {
 
   @Test
   fun presetPlaysThroughTheMixerAndStops() {
-    manager.playPreset(sortedMapOf("noise.pink" to 1F, "texture.rain" to 0.5F, "nonexistent" to 1F))
+    manager.playPreset(Mix(sortedMapOf("noise.pink" to 1F, "texture.rain" to 0.5F, "nonexistent" to 1F)))
     assertEquals(SoundPlayerManager.State.PLAYING, manager.state)
-    assertEquals(sortedMapOf("noise.pink" to 1F, "texture.rain" to 0.5F), manager.getCurrentPreset())
+    assertEquals(sortedMapOf("noise.pink" to 1F, "texture.rain" to 0.5F), manager.getCurrentMix().volumes)
     awaitUntil { sinks.opened.size == 1 && sinks.opened[0].lastBlockPeak > 0.01F }
 
     manager.stop(false)

@@ -13,6 +13,8 @@ class FakeSoundPlayer private constructor() : SoundPlayer() {
     private set
   var volume = 1F
     private set
+  var speed = 1F
+    private set
 
   override fun setFadeInDuration(duration: Duration) {
     fadeInDuration = duration
@@ -28,6 +30,10 @@ class FakeSoundPlayer private constructor() : SoundPlayer() {
 
   override fun setVolume(volume: Float) {
     this.volume = volume
+  }
+
+  override fun setSpeed(speed: Float) {
+    this.speed = speed
   }
 
   override fun play() {

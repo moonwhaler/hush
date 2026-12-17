@@ -25,8 +25,11 @@ abstract class PresetDao {
   @Query("SELECT * FROM preset WHERE id = :presetId")
   abstract fun getByIdFlow(presetId: String): Flow<PresetDto?>
 
-  @Query("SELECT * FROM preset WHERE soundStatesJson = :soundStatesJson ORDER BY sort_order LIMIT 1")
-  abstract fun getBySoundStatesJsonFlow(soundStatesJson: String): Flow<PresetDto?>
+  @Query(
+    "SELECT * FROM preset WHERE soundStatesJson = :soundStatesJson AND sound_speeds_json = :soundSpeedsJson " +
+      "ORDER BY sort_order LIMIT 1",
+  )
+  abstract fun getByMixJsonFlow(soundStatesJson: String, soundSpeedsJson: String): Flow<PresetDto?>
 
   @Query("SELECT * FROM preset WHERE sort_order > :sortOrder ORDER BY sort_order ASC LIMIT 1")
   abstract suspend fun getNext(sortOrder: Int): PresetDto?
@@ -52,8 +55,10 @@ abstract class PresetDao {
   @Query("UPDATE preset SET sort_order = :sortOrder WHERE id = :presetId")
   abstract suspend fun setSortOrder(presetId: String, sortOrder: Int)
 
-  @Query("UPDATE preset SET soundStatesJson = :soundStatesJson WHERE id = :presetId")
-  abstract suspend fun setSoundStates(presetId: String, soundStatesJson: String)
+  @Query(
+    "UPDATE preset SET soundStatesJson = :soundStatesJson, sound_speeds_json = :soundSpeedsJson WHERE id = :presetId",
+  )
+  abstract suspend fun setMix(presetId: String, soundStatesJson: String, soundSpeedsJson: String)
 
   @Query("SELECT COUNT(*) FROM preset WHERE name = :name")
   abstract suspend fun countByName(name: String): Int

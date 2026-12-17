@@ -65,6 +65,13 @@ class RestorePlanTest {
   )
 
   @Test
+  fun merge_keepsTheSpeedsOfBackupPresets() {
+    val withSpeeds = backup.copy(presets = listOf(BackupPreset("c", "Gamma", mapOf("fire" to 1F), mapOf("fire" to 70))))
+    val plan = RestorePlan.of(current, withSpeeds, RestoreMode.MERGE, mixesOnly = false)
+    assertEquals(sortedMapOf("fire" to 70), plan.presets.single { it.id == "c" }.soundSpeeds)
+  }
+
+  @Test
   fun merge_keepsLocalDataAndTakesTheBackupsVersion() {
     val plan = RestorePlan.of(current, backup, RestoreMode.MERGE, mixesOnly = false)
     assertEquals(listOf("a", "b", "c"), plan.presets.map { it.id })

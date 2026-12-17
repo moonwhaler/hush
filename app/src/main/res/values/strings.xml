@@ -339,7 +339,11 @@
     <string name="mute_sound">Mute %1$s</string>
     <string name="unmute_sound">Unmute %1$s</string>
     <string name="remove_sound">Remove %1$s</string>
-    <string name="sound_info">About %1$s</string>
+    <string name="adjust_sound">Adjust %1$s</string>
+    <string name="speed">Speed</string>
+    <string name="speed_percent">Speed %1$d%%</string>
+    <string name="reset_speed">Reset speed</string>
+    <string name="sound_playing_at_speed">Playing at %1$d%%, speed %2$d%%</string>
     <string name="edit">Edit</string>
     <string name="minutes_short">%1$d\u00A0min</string>
     <string name="hours_minutes_short">%1$d\u00A0h %2$d\u00A0min</string>

@@ -14,6 +14,11 @@ interface SoundSource {
   fun render(out: FloatArray, frames: Int)
 
   /**
+   * Sets the playback speed, 1 being the natural pace. Sources without a pace ignore it.
+   */
+  fun setSpeed(speed: Float) = Unit
+
+  /**
    * Frees resources held by this source. The mixer calls it once, after the last [render].
    */
   fun release() = Unit

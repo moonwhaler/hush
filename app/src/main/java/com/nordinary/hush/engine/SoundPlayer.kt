@@ -53,6 +53,11 @@ abstract class SoundPlayer {
   abstract fun setVolume(volume: Float)
 
   /**
+   * Sets the playback speed of the sound, 1 being its natural pace.
+   */
+  abstract fun setSpeed(speed: Float)
+
+  /**
    * Starts playback of the sound.
    *
    * It transitions the player to either [State.BUFFERING] or [State.PLAYING] depending on

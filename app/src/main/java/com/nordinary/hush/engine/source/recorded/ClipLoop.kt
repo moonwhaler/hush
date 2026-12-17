@@ -5,6 +5,11 @@ package com.nordinary.hush.engine.source.recorded
  */
 internal interface BedLoop {
   fun addTo(out: FloatArray, frames: Int)
+
+  /**
+   * Sets the playback speed, 1 being as recorded.
+   */
+  fun setSpeed(speed: Float) = Unit
 }
 
 /**

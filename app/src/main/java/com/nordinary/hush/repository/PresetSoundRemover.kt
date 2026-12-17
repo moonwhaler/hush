@@ -38,12 +38,17 @@ class PresetSoundRemover @Inject constructor(
       val deleted = mutableListOf<String>()
       presetsUsing(soundIds).forEach { preset ->
         val soundStates = preset.soundStates.filterKeys { it !in soundIds }
+        val soundSpeeds = preset.soundSpeeds.filterKeys { it !in soundIds }
         if (soundStates.isEmpty()) {
           appDb.presets().deleteById(preset.id)
           appDb.deviceTriggers().deleteByPreset(preset.id)
           deleted += preset.id
         } else {
-          appDb.presets().setSoundStates(preset.id, gson.toJson(soundStates.toSortedMap()))
+          appDb.presets().setMix(
+            preset.id,
+            gson.toJson(soundStates.toSortedMap()),
+            gson.toJson(soundSpeeds.toSortedMap()),
+          )
         }
       }
 

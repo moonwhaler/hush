@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayerManager
+import com.nordinary.hush.models.Mix
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.models.SoundInfo
 import com.nordinary.hush.repository.DeviceTriggerRepository
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.SortedMap
 import javax.inject.Inject
 
 @HiltViewModel
@@ -58,8 +58,8 @@ class PresetsViewModel @Inject constructor(
 
   val appShortcutIds: StateFlow<Set<String>> = shortcuts.appShortcutIds
 
-  private val mix: StateFlow<SortedMap<String, Float>> = controller.getCurrentMix()
-    .stateIn(viewModelScope, SharingStarted.Eagerly, sortedMapOf())
+  private val mix: StateFlow<Mix> = controller.getCurrentMix()
+    .stateIn(viewModelScope, SharingStarted.Eagerly, Mix())
 
   private val _messages = Channel<String>(Channel.BUFFERED)
   val messages = _messages.receiveAsFlow()
@@ -75,8 +75,8 @@ class PresetsViewModel @Inject constructor(
    * playing.
    */
   fun play(preset: Preset): Preset? {
-    val replaced = mix.value.takeIf { it.isNotEmpty() && it != preset.soundStates }?.let { previous ->
-      activePresetId.value?.let { Preset(it, "", previous) } ?: Preset("", previous)
+    val replaced = mix.value.takeIf { it.volumes.isNotEmpty() && it != preset.mix }?.let { previous ->
+      activePresetId.value?.let { Preset(it, "", previous.volumes, previous.speeds) } ?: Preset("", previous)
     }
     controller.playPreset(preset)
     return replaced
@@ -108,7 +108,7 @@ class PresetsViewModel @Inject constructor(
       .map { if (it == 1) base else "$base $it" }
       .first { it !in names }
 
-    presetRepository.save(Preset(name, preset.soundStates))
+    presetRepository.save(Preset(name, preset.mix))
   }
 
   suspend fun hasShortcuts(preset: Preset): Boolean = shortcuts.hasShortcuts(preset.id)

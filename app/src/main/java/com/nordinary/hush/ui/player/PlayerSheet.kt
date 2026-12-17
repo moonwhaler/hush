@@ -458,7 +458,7 @@ private fun VolumeRow(
       )
     }
 
-    trailing?.invoke()
+    trailing?.let { Row(Modifier.align(Alignment.Bottom)) { it() } }
   }
 }
 

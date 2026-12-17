@@ -23,6 +23,8 @@ class FakePlayback {
   val soundSpeeds = MutableStateFlow<Map<String, Int>>(emptyMap())
   val currentPreset = MutableStateFlow<Preset?>(null)
   val presetChanged = MutableStateFlow(false)
+  val stopAt = MutableStateFlow<Long?>(null)
+  val stopStart = MutableStateFlow<Long?>(null)
 
   val controller: SoundPlaybackService.Controller = mockk(relaxed = true) {
     every { getState() } returns state
@@ -36,7 +38,8 @@ class FakePlayback {
     }
     every { getCurrentPreset() } returns currentPreset
     every { isPresetChanged() } returns presetChanged
-    every { getStopScheduleMillis() } returns MutableStateFlow<Long?>(null)
+    every { getStopScheduleMillis() } returns stopAt
+    every { getStopScheduleStartMillis() } returns stopStart
     every { playSound(any()) } answers { play(firstArg()) }
     every { stopSound(any()) } answers { stop(firstArg()) }
     every { setSoundSpeed(any(), any()) } answers {

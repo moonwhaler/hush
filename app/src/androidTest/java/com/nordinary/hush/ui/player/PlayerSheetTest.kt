@@ -1,5 +1,6 @@
 package com.nordinary.hush.ui.player
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -16,11 +17,14 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.nordinary.hush.R
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.repository.PresetRepository
@@ -40,6 +44,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import javax.inject.Inject
+import kotlin.math.cos
+import kotlin.math.sin
 
 @HiltAndroidTest
 class PlayerSheetTest {
@@ -72,11 +78,58 @@ class PlayerSheetTest {
   fun tearDown() = clearSettings()
 
   @Test
-  fun timerChipSchedulesTheStop() {
+  fun dialSetsTheStop() {
     launchHome(HomeTab.SOUNDS).use {
       openSheet()
-      composeRule.onNodeWithText(string(R.string.minutes_short, 30)).performClick()
+      dial().performSemanticsAction(SemanticsActions.SetProgress) { it(30F) }
       verify(timeout = 5000) { controller.scheduleStop(30 * 60_000L) }
+    }
+  }
+
+  @Test
+  fun draggingTheRingSetsTheStop() {
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      dial().performTouchInput {
+        val radius = width / 2F - 10.dp.toPx()
+        val points = (0..9).map { step ->
+          val angle = Math.toRadians(step * 10.0 - 90.0)
+          center + Offset(radius * cos(angle).toFloat(), radius * sin(angle).toFloat())
+        }
+        down(points.first())
+        points.drop(1).forEach { moveTo(it) }
+        up()
+      }
+      verify(timeout = 5000) { controller.scheduleStop(30 * 60_000L) }
+    }
+  }
+
+  @Test
+  fun dialAtZeroClearsTheStop() {
+    playback.stopAt.value = System.currentTimeMillis() + 30 * 60_000L
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      dial().performSemanticsAction(SemanticsActions.SetProgress) { it(0F) }
+      verify(timeout = 5000) { controller.clearStopSchedule() }
+    }
+  }
+
+  @Test
+  fun plusFiveExtendsTheStop() {
+    playback.stopAt.value = System.currentTimeMillis() + 30 * 60_000L
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      composeRule.onNodeWithText(string(R.string.sleep_timer_add_five)).performClick()
+      verify(timeout = 5000) { controller.scheduleStop(more(34 * 60_000L), true) }
+    }
+  }
+
+  @Test
+  fun stopAfterOpensTheDurationDialog() {
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      composeRule.onNodeWithText(string(R.string.sleep_timer_stop_after)).performClick()
+      composeRule.onNodeWithText(string(R.string.okay)).assertExists()
     }
   }
 
@@ -223,8 +276,10 @@ class PlayerSheetTest {
 
   private fun openSheet(title: String = string(R.string.unsaved_preset)) {
     composeRule.onNodeWithText(title).performClick()
-    composeRule.onNodeWithText(string(R.string.sleep_timer)).assertExists()
+    composeRule.onNodeWithTag(PLAYER_SCENE_TAG).assertExists()
   }
+
+  private fun dial() = composeRule.onNodeWithContentDescription(string(R.string.sleep_timer))
 
   private companion object {
     const val WHITE_NOISE = "noise.white"

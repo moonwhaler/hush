@@ -36,12 +36,12 @@ The [changelog](CHANGELOG.md) lists what each one contains.
 
 The debug APK is written to `app/build/outputs/apk/debug/`.
 
-Release builds are signed when `keystore.jks` exists in the repository root and
-the `KEY_ALIAS`, `STORE_PASSWORD` and `KEY_PASSWORD` environment variables
-are set:
+`./gradlew assembleRelease` builds an unsigned release APK. The releases are built
+and signed with the Hush release key by a script, which describes the files it
+needs:
 
 ```sh
-./gradlew assembleRelease
+scripts/build-release.sh
 ```
 
 ## Checks

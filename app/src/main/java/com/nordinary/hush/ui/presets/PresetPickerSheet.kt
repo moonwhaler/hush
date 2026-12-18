@@ -11,7 +11,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -29,7 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.nordinary.hush.R
 import com.nordinary.hush.models.Preset
-import com.nordinary.hush.ui.components.rememberExpandedSheetState
+import com.nordinary.hush.ui.components.ExpandedSheet
 
 /**
  * Picks one of [presets] or, with null and [allowRandom], a random preset. [selectedId] marks the current choice.
@@ -57,10 +56,7 @@ fun PresetPickerSheet(
     ) { Text(label) }
   }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = rememberExpandedSheetState(),
-  ) {
+  ExpandedSheet(onDismissRequest = onDismiss) {
     Text(
       text = stringResource(R.string.select_preset),
       style = MaterialTheme.typography.titleLarge,

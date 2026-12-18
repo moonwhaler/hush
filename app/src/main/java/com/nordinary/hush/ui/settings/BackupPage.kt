@@ -21,7 +21,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,11 +50,11 @@ import com.nordinary.hush.backup.RestoreMode
 import com.nordinary.hush.backup.RestoreResult
 import com.nordinary.hush.ui.components.ActionRow
 import com.nordinary.hush.ui.components.ChoiceRow
+import com.nordinary.hush.ui.components.ExpandedSheet
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.components.RowGroup
 import com.nordinary.hush.ui.components.RowGroupDefaults
 import com.nordinary.hush.ui.components.SwitchRow
-import com.nordinary.hush.ui.components.rememberExpandedSheetState
 import java.time.LocalDate
 
 @Composable
@@ -201,7 +200,7 @@ private fun CreateBackupSheet(
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberExpandedSheetState()) {
+  ExpandedSheet(onDismissRequest = onDismiss) {
     Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
       Text(
         text = stringResource(R.string.create_backup),

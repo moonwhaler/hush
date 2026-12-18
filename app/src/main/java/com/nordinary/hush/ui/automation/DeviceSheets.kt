@@ -16,7 +16,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +40,7 @@ import com.nordinary.hush.models.Preset
 import com.nordinary.hush.ui.automation.AutomationViewModel.BluetoothState
 import com.nordinary.hush.ui.automation.AutomationViewModel.DeviceOption
 import com.nordinary.hush.ui.components.ConfirmDialog
-import com.nordinary.hush.ui.components.rememberExpandedSheetState
+import com.nordinary.hush.ui.components.ExpandedSheet
 
 /**
  * The "Nearby devices" permission. [request] shows the system request; [grant] does so too, or opens the app
@@ -158,7 +157,7 @@ private fun DeviceSheet(
   LaunchedEffect(Unit) { if (!bluetooth.hasPermission) permission.request() }
 
   val shown = devices.orEmpty().filter { shows(it, bluetooth) }
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberExpandedSheetState()) {
+  ExpandedSheet(onDismissRequest = onDismiss) {
     Text(
       text = title,
       style = MaterialTheme.typography.titleLarge,

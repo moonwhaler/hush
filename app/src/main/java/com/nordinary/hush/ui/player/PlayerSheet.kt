@@ -8,14 +8,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
@@ -34,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -70,11 +66,11 @@ import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
 import com.nordinary.hush.ui.components.ActionRow
+import com.nordinary.hush.ui.components.ExpandedSheet
 import com.nordinary.hush.ui.components.RowGroup
 import com.nordinary.hush.ui.components.RowGroupDefaults
 import com.nordinary.hush.ui.components.TextInputDialog
 import com.nordinary.hush.ui.components.fadeTop
-import com.nordinary.hush.ui.components.rememberExpandedSheetState
 import com.nordinary.hush.ui.components.rememberSliderState
 import com.nordinary.hush.ui.components.skyBackdrop
 import com.nordinary.hush.ui.components.windDown
@@ -98,11 +94,10 @@ internal fun PlayerSheet(
   onDismiss: () -> Unit,
 ) {
   val sky = LocalSky.current
-  ModalBottomSheet(
+  ExpandedSheet(
     onDismissRequest = onDismiss,
-    sheetState = rememberExpandedSheetState(),
     containerColor = sky?.top ?: BottomSheetDefaults.ContainerColor,
-    contentWindowInsets = { WindowInsets.safeDrawing.only(WindowInsetsSides.Top) },
+    contentWindowInsets = { WindowInsets(0) },
   ) {
     Box(if (sky == null) Modifier else Modifier.skyBackdrop(sun = false).windDown(stars = false)) {
       PlayerContent(viewModel, remainingMillis, onAddSound, Modifier.navigationBarsPadding())

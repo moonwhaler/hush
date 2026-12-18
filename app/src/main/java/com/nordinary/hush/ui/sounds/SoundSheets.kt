@@ -18,7 +18,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
 import com.nordinary.hush.ui.components.ActionRow
 import com.nordinary.hush.ui.components.ConfirmDialog
+import com.nordinary.hush.ui.components.ExpandedSheet
 import com.nordinary.hush.ui.components.RowGroup
 import com.nordinary.hush.ui.components.RowGroupDefaults
 import com.nordinary.hush.ui.components.rememberExpandedSheetState
@@ -73,10 +73,7 @@ internal fun SoundSheet(
   val name = context.getString(sound.name)
   var deletePresets by remember { mutableStateOf<List<String>?>(null) }
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = rememberExpandedSheetState(),
-  ) {
+  ExpandedSheet(onDismissRequest = onDismiss) {
     Column(
       Modifier
         .verticalScroll(rememberScrollState())
@@ -262,7 +259,7 @@ internal fun SoundTuneSheet(
 ) {
   val favourites by viewModel.favourites.collectAsStateWithLifecycle()
   val favourite = sound.id in favourites
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberExpandedSheetState()) {
+  ExpandedSheet(onDismissRequest = onDismiss) {
     Column(
       Modifier
         .verticalScroll(rememberScrollState())
@@ -290,7 +287,7 @@ internal fun AddSoundsSheet(actions: SoundActions, onImport: () -> Unit, onDismi
     }
   }
 
-  ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+  ExpandedSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
     Column(Modifier.navigationBarsPadding().padding(bottom = 16.dp)) {
       Text(
         text = stringResource(R.string.add_sounds),

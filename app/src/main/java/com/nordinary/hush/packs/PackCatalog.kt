@@ -27,7 +27,7 @@ class PackCatalog @Inject constructor(
   suspend fun index(): List<IndexPack> {
     val index = gson.parseResponse<IndexJson>(httpClient.getText(endpoints.packIndexUrl))
     if (index.format != INDEX_FORMAT) throw IOException("unsupported index format ${index.format}")
-    return index.packs.orEmpty().mapNotNull { it.toIndexPack() }
+    return index.packs.orEmpty().mapNotNull { it.toIndexPack() }.distinctBy { it.id }
   }
 
   /**
@@ -150,4 +150,4 @@ data class RepoPack(
 
 class NoPackInReleaseException : IOException("the latest release holds no pack")
 
-class InvalidRepoUrlException : IllegalArgumentException("not a GitHub repository URL")
+class InvalidRepoUrlException : IOException("not a GitHub repository URL")

@@ -132,7 +132,7 @@ class FreesoundViewModel @Inject constructor(
       try {
         val result = provider.search(query, page)
         this@FreesoundViewModel.page = page
-        val sounds = if (page == 1) result.sounds else stateFlow.value.sounds + result.sounds
+        val sounds = if (page == 1) result.sounds else (stateFlow.value.sounds + result.sounds).distinctBy { it.id }
         stateFlow.value = stateFlow.value.copy(status = Status.DONE, sounds = sounds, hasMore = result.hasMore)
       } catch (e: CancellationException) {
         throw e

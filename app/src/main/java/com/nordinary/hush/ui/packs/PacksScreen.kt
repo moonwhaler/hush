@@ -107,7 +107,7 @@ fun PacksScreen(onBack: () -> Unit, viewModel: PacksViewModel = hiltViewModel())
         }
       }
 
-      items(items, key = { it.key }) { item ->
+      items(items, key = { it.id }) { item ->
         PackCard(
           item = item,
           onPrimary = {

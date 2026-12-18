@@ -1,5 +1,6 @@
 package com.nordinary.hush.service
 
+import android.app.BackgroundServiceStartNotAllowedException
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -869,7 +870,12 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       if (foreground) {
         ContextCompat.startForegroundService(context, intent)
       } else {
-        context.startService(intent)
+        try {
+          context.startService(intent)
+        } catch (e: BackgroundServiceStartNotAllowedException) {
+          // Hush is in the background and plays nothing, so there is nothing to change.
+          Log.i(LOG_TAG, "commandSoundPlaybackService: ${intent.action} without playback", e)
+        }
       }
     }
   }

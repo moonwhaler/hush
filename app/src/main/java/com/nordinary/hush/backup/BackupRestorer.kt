@@ -212,7 +212,7 @@ class BackupRestorer @Inject constructor(
 
   private fun readMixFile(input: InputStream): BackupManifest {
     val mixFile = try {
-      BackupManifest.JSON.decodeFromString(MixFile.serializer(), input.reader().use { it.readText() })
+      BackupManifest.JSON.decodeFromString(MixFile.serializer(), BackupArchive.readText(input))
     } catch (e: SerializationException) {
       throw InvalidBackupException(e.message ?: "invalid mix file")
     }

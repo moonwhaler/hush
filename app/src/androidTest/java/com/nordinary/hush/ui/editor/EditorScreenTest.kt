@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeLeft
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -30,12 +31,16 @@ import androidx.test.core.app.ApplicationProvider
 import com.nordinary.hush.HiltTestActivity
 import com.nordinary.hush.R
 import com.nordinary.hush.data.models.UserSoundDto
+import com.nordinary.hush.repository.UserSoundRepository
 import com.nordinary.hush.testing.string
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.nav.EditorRoute
+import com.nordinary.hush.ui.nav.HomeRoute
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -45,6 +50,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import javax.inject.Inject
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -56,6 +62,9 @@ class EditorScreenTest {
 
   @get:Rule(order = 1)
   val composeRule = createAndroidComposeRule<HiltTestActivity>()
+
+  @Inject
+  lateinit var userSounds: UserSoundRepository
 
   private val context = ApplicationProvider.getApplicationContext<Context>()
   private val input = File(context.cacheDir, "editor-test.wav")
@@ -154,6 +163,41 @@ class EditorScreenTest {
     assertNotEquals(before, end.getBoundsInRoot().left)
   }
 
+  @Test
+  fun leavingTheEditorWhileSavingKeepsTheSound() {
+    hiltRule.inject()
+    writeSine(input, 120, 0)
+    lateinit var navController: NavHostController
+    composeRule.setContent {
+      navController = rememberNavController()
+      MaterialTheme {
+        CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
+          NavHost(navController, startDestination = HomeRoute) {
+            composable<HomeRoute> {}
+            composable<EditorRoute> { EditorScreen(onBack = {}, onSaved = {}) }
+          }
+        }
+      }
+    }
+
+    val uri = Uri.fromFile(input).toString()
+    composeRule.runOnUiThread {
+      navController.navigate(EditorRoute(SESSION_ID, UserSoundDto.Kind.RECORDING, uri, "Sine"))
+    }
+
+    awaitText(R.string.save)
+    composeRule.onNodeWithText(string(R.string.save)).performClick()
+    awaitText(R.string.user_sound_saving)
+    composeRule.runOnUiThread { navController.popBackStack() }
+
+    composeRule.waitUntil(60_000) { runBlocking { userSounds.entries().first().isNotEmpty() } }
+    composeRule.waitUntil(5_000) { !userSoundSource(context, SESSION_ID).exists() }
+  }
+
+  private fun awaitText(text: Int) = composeRule.waitUntil(10_000) {
+    composeRule.onAllNodesWithText(string(text)).fetchSemanticsNodes().isNotEmpty()
+  }
+
   private fun openEditor(
     seconds: Int = 12,
     silentSeconds: Int = 0,
@@ -172,9 +216,7 @@ class EditorScreenTest {
       }
     }
 
-    composeRule.waitUntil(10_000) {
-      composeRule.onAllNodesWithText(string(R.string.user_sound_loop)).fetchSemanticsNodes().isNotEmpty()
-    }
+    awaitText(R.string.user_sound_loop)
 
     if (awaitFinder) awaitFinder()
   }

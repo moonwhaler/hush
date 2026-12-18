@@ -98,8 +98,11 @@ class MixerSoundPlayer @VisibleForTesting constructor(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      Log.w(LOG_TAG, "createVoice: failed to create the sound source", e)
-      state = State.STOPPED
+      onSourceFailed(e)
+      return
+    } catch (e: OutOfMemoryError) {
+      // Decoded clips are large: a long bed takes tens of megabytes.
+      onSourceFailed(e)
       return
     }
 
@@ -109,6 +112,11 @@ class MixerSoundPlayer @VisibleForTesting constructor(
     sourceJob = null
     state = State.PLAYING
     mixer.fade(voiceId, 1F, fadeInDuration, FadeEnd.NONE)
+  }
+
+  private fun onSourceFailed(error: Throwable) {
+    Log.w(LOG_TAG, "createVoice: failed to create the sound source", error)
+    state = State.STOPPED
   }
 
   private fun onVoiceFailed() {

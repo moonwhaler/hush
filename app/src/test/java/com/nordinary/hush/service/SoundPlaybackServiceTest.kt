@@ -1,5 +1,7 @@
 package com.nordinary.hush.service
 
+import android.app.BackgroundServiceStartNotAllowedException
+import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.media.AudioManager
@@ -91,6 +93,17 @@ class SoundPlaybackServiceTest {
     robolectricServiceController.destroy()
     verify(exactly = 1) { anyConstructed<AudioMixer>().release() }
     setUpServiceAndController() // tearDown destroys the service again
+  }
+
+  @Test
+  fun controller_stop_withoutPlaybackInTheBackground() {
+    setUpServiceAndController()
+    val context = mockk<Context>(relaxed = true) {
+      every { startService(any()) } throws BackgroundServiceStartNotAllowedException("in background")
+    }
+
+    SoundPlaybackService.Controller(context, mockk()).stop()
+    verify(exactly = 1) { context.startService(any()) }
   }
 
   @Test

@@ -194,6 +194,13 @@ class MixerSoundPlayerTest {
   }
 
   @Test
+  fun sourceWithoutMemory_stopsPlayer() {
+    val player = MixerSoundPlayer({ _, _ -> throw OutOfMemoryError() }, mixer, scope, 1L)
+    player.play()
+    assertEquals(SoundPlayer.State.STOPPED, player.state)
+  }
+
+  @Test
   fun mixerFailure_stopsPlayer() {
     val player = player()
     player.play()

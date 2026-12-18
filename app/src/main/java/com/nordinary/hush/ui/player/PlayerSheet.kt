@@ -122,6 +122,7 @@ internal fun PlayerContent(
   val changed by viewModel.changed.collectAsStateWithLifecycle()
   val stopAt by viewModel.stopAtMillis.collectAsStateWithLifecycle()
   val stopStart by viewModel.stopStartMillis.collectAsStateWithLifecycle()
+  val ringUsed by viewModel.timerRingUsed.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
@@ -148,7 +149,7 @@ internal fun PlayerContent(
       status = playerStatus(
         state = state,
         soundCount = sounds.size,
-        timer = timer ?: stringResource(R.string.sleep_timer_hint).takeUnless { changed },
+        timer = timer ?: stringResource(R.string.sleep_timer_hint).takeUnless { changed || ringUsed },
         changed = changed,
       ),
       playing = playing,
@@ -159,8 +160,9 @@ internal fun PlayerContent(
           playing = playing,
           preview = preview,
           state = timer ?: stringResource(R.string.sleep_timer_off_state),
+          teach = !ringUsed,
           onPreview = { preview = it },
-          onSet = { minutes -> if (minutes == 0) viewModel.clearStop() else viewModel.scheduleStop(minutes.minutes) },
+          onSet = viewModel::setStopOnRing,
         )
       },
       timerActions = {
@@ -332,7 +334,7 @@ private fun PlayerScene(
     horizontalAlignment = Alignment.CenterHorizontally,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(PLAYER_SCENE_TAG),
   ) {
-    Box(Modifier.padding(vertical = DIAL_SPACE)) { dial() }
+    dial()
     Text(
       text = name,
       style = MaterialTheme.typography.headlineSmall,
@@ -383,8 +385,6 @@ private fun ButtonLabel(@DrawableRes icon: Int, text: String) {
 internal const val PLAYER_SCENE_TAG = "playerScene"
 
 private val TOP_FADE = 24.dp
-
-private val DIAL_SPACE = 12.dp
 
 @Composable
 private fun VolumeRow(

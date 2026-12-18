@@ -35,7 +35,7 @@ import kotlin.time.Duration.Companion.minutes
 class PlayerViewModel @Inject constructor(
   @ApplicationContext private val context: Context,
   soundRepository: SoundRepository,
-  settings: SettingsRepository,
+  private val settings: SettingsRepository,
   private val presetRepository: PresetRepository,
   private val controller: SoundPlaybackService.Controller,
   private val savedState: SavedStateHandle,
@@ -66,6 +66,12 @@ class PlayerViewModel @Inject constructor(
 
   val stopStartMillis: StateFlow<Long?> = controller.getStopScheduleStartMillis()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+
+  /**
+   * Whether a sleep timer was ever set with the dial's ring.
+   */
+  val timerRingUsed: StateFlow<Boolean> = settings.timerRingUsedFlow()
+    .stateIn(viewModelScope, SharingStarted.Eagerly, settings.isTimerRingUsed())
 
   private val library: StateFlow<List<SoundInfo>> = soundRepository.listInfo()
     .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -175,6 +181,18 @@ class PlayerViewModel @Inject constructor(
   }
 
   fun scheduleStop(after: Duration) = controller.scheduleStop(after.inWholeMilliseconds)
+
+  /**
+   * Stops playback [minutes] from now, as set on the dial's ring, or turns the sleep timer off at 0.
+   */
+  fun setStopOnRing(minutes: Int) {
+    if (minutes == 0) {
+      clearStop()
+    } else {
+      scheduleStop(minutes.minutes)
+      settings.setTimerRingUsed()
+    }
+  }
 
   fun extendStop(by: Duration) {
     val remaining = max((stopAtMillis.value ?: 0L) - System.currentTimeMillis(), 0L)

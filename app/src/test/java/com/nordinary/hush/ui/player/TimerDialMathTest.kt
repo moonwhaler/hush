@@ -3,6 +3,7 @@ package com.nordinary.hush.ui.player
 import androidx.compose.ui.geometry.Offset
 import com.nordinary.hush.ui.components.moonTerminator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TimerDialMathTest {
@@ -38,6 +39,20 @@ class TimerDialMathTest {
     assertEquals(45, snapDialMinutes(42.6F))
     assertEquals(0, snapDialMinutes(-3F))
     assertEquals(120, snapDialMinutes(300F))
+  }
+
+  @Test
+  fun tap_setsTheTimeOnTheScale() {
+    assertEquals(30, tapDialMinutes(90F))
+    assertEquals(5, tapDialMinutes(10F))
+    assertEquals(115, tapDialMinutes(350F))
+  }
+
+  @Test
+  fun tapOnTwelve_setsNothing() {
+    assertNull(tapDialMinutes(0F))
+    assertNull(tapDialMinutes(7F))
+    assertNull(tapDialMinutes(353F))
   }
 
   @Test

@@ -4,6 +4,9 @@ Every release requires Android 12 or later.
 
 ## Unreleased
 
+- The sleep-timer dial has a scale with marks every 10 minutes and the numbers 30, 60, 90 and 120, and a brighter ring. While the ring is dragged, the chosen time stands large in the moon.
+- A tap on the ring or its numbers sets the sleep timer to that time.
+- The player shows with a short movement of the handle how the ring is dragged, until a timer is set with the ring for the first time. The hint under the mix's name goes with it.
 - Releases are signed with a release key of their own and install as an update over earlier releases. The certificate has the SHA-256 digest `3f57dff90dd831a2c7a555af40f17863e9e84b507c7ce66a66a0913559df8068`.
 
 ## [1.6.0](https://github.com/moonwhaler/hush/releases/tag/1.6.0) - 2026-12-17

@@ -406,6 +406,19 @@ class SettingsRepository @Inject constructor(
     prefs.edit { putBoolean(KEY_SOUNDS_HINT_DISMISSED, true) }
   }
 
+  /**
+   * Whether a sleep timer was ever set with the player's ring.
+   */
+  fun isTimerRingUsed(): Boolean = prefs.getBoolean(KEY_TIMER_RING_USED, false)
+
+  fun timerRingUsedFlow(): Flow<Boolean> {
+    return prefs.keyFlow(KEY_TIMER_RING_USED).map { isTimerRingUsed() }
+  }
+
+  fun setTimerRingUsed() {
+    prefs.edit { putBoolean(KEY_TIMER_RING_USED, true) }
+  }
+
   fun getSoundFadeInSeconds(): Int {
     return prefs.getInt(
       context.getString(R.string.sound_fade_in_duration_key),
@@ -503,6 +516,7 @@ class SettingsRepository @Inject constructor(
     private const val KEY_FAVOURITE_SOUNDS = "favourite_sounds"
     private const val KEY_COLLAPSED_GROUPS = "collapsed_sound_groups"
     private const val KEY_SOUNDS_HINT_DISMISSED = "sounds_hint_dismissed"
+    private const val KEY_TIMER_RING_USED = "timer_ring_used"
 
     private val BACKUP_KEYS = mapOf(
       KEY_COLOR_SOURCE to SettingType.STRING,

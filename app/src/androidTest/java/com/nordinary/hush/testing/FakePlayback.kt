@@ -40,6 +40,15 @@ class FakePlayback {
     every { isPresetChanged() } returns presetChanged
     every { getStopScheduleMillis() } returns stopAt
     every { getStopScheduleStartMillis() } returns stopStart
+    every { scheduleStop(any(), any()) } answers {
+      val now = System.currentTimeMillis()
+      stopStart.value = now
+      stopAt.value = now + firstArg<Long>()
+    }
+    every { clearStopSchedule() } answers {
+      stopStart.value = null
+      stopAt.value = null
+    }
     every { playSound(any()) } answers { play(firstArg()) }
     every { stopSound(any()) } answers { stop(firstArg()) }
     every { setSoundSpeed(any(), any()) } answers {

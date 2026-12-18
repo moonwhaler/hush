@@ -27,6 +27,10 @@ object AlarmRingerModule {
         return AlarmRingerActivity.buildIntent(context, alarmId, alarmLabel, alarmTriggerTime)
       }
 
+      override fun update(alarmId: Int, alarmLabel: String?, alarmTriggerTime: String) {
+        AlarmRingerActivity.update(context, alarmId, alarmLabel, alarmTriggerTime)
+      }
+
       override fun dismiss() {
         AlarmRingerActivity.dismiss(context)
       }

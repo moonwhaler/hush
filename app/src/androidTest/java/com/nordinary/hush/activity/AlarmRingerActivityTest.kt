@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -76,6 +77,17 @@ class AlarmRingerActivityTest {
     composeRule.onNodeWithText(string(R.string.snooze)).performClick()
 
     verify(exactly = 1, timeout = 5000L) { serviceController.snooze(ALARM_ID) }
+  }
+
+  @Test
+  fun snooze_afterAnotherAlarmRings() {
+    every { serviceController.snooze(any()) } returns Unit
+    AlarmRingerActivity.update(ApplicationProvider.getApplicationContext(), 2, "second", "Sunday, 01:05 PM")
+    composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("second").fetchSemanticsNodes().isNotEmpty() }
+    composeRule.onNodeWithText("Sunday, 01:05 PM").assertIsDisplayed()
+    composeRule.onNodeWithText(string(R.string.snooze)).performClick()
+
+    verify(exactly = 1, timeout = 5000L) { serviceController.snooze(2) }
   }
 
   @Test

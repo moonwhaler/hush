@@ -3,6 +3,7 @@ package com.nordinary.hush.ui.editor
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,7 +82,9 @@ fun EditorScreen(onBack: () -> Unit, onSaved: () -> Unit, viewModel: EditorViewM
 
   val title = stringResource(if (viewModel.isEditing) R.string.user_sound_edit else R.string.user_sound_editor)
   val leave = rememberLeaveAction(unsaved = viewModel.holdsRecording(state), onBack = onBack)
-  DetailScaffold(title = title, onBack = leave) { padding ->
+  val saving = viewModel.isSaving(state)
+  BackHandler(enabled = saving) {}
+  DetailScaffold(title = title, onBack = { if (!saving) leave() }) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
       Box(Modifier.weight(1F).fillMaxWidth()) {
         EditorContent(state, range, previewing, name, nameMissing, viewModel) {

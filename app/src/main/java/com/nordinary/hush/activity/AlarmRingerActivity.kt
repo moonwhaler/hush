@@ -36,9 +36,12 @@ class AlarmRingerActivity : ComponentActivity() {
 
   private var alarmIntent by mutableStateOf(Intent())
 
-  private val dismissBroadcastReceiver = object : BroadcastReceiver() {
-    override fun onReceive(context: Context?, intent: Intent?) {
-      finish()
+  private val serviceBroadcastReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      when (intent.action) {
+        ACTION_UPDATE -> showAlarm(intent)
+        ACTION_DISMISS -> finish()
+      }
     }
   }
 
@@ -48,8 +51,8 @@ class AlarmRingerActivity : ComponentActivity() {
     alarmIntent = intent
     ContextCompat.registerReceiver(
       this,
-      dismissBroadcastReceiver,
-      IntentFilter(ACTION_DISMISS),
+      serviceBroadcastReceiver,
+      IntentFilter(ACTION_DISMISS).apply { addAction(ACTION_UPDATE) },
       ContextCompat.RECEIVER_NOT_EXPORTED,
     )
     showWhenLocked()
@@ -70,12 +73,16 @@ class AlarmRingerActivity : ComponentActivity() {
   }
 
   override fun onDestroy() {
-    unregisterReceiver(dismissBroadcastReceiver)
+    unregisterReceiver(serviceBroadcastReceiver)
     super.onDestroy()
   }
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    showAlarm(intent)
+  }
+
+  private fun showAlarm(intent: Intent) {
     setIntent(intent)
     alarmIntent = intent
   }
@@ -97,6 +104,7 @@ class AlarmRingerActivity : ComponentActivity() {
 
   companion object {
     private const val ACTION_DISMISS = "dismiss"
+    private const val ACTION_UPDATE = "update"
     private const val EXTRA_ALARM_ID = "alarmId"
     private const val EXTRA_ALARM_LABEL = "alarmLabel"
     private const val EXTRA_ALARM_TRIGGER_TIME = "alarmTriggerTime"
@@ -111,6 +119,16 @@ class AlarmRingerActivity : ComponentActivity() {
         .putExtra(EXTRA_ALARM_ID, alarmId)
         .putExtra(EXTRA_ALARM_LABEL, alarmLabel)
         .putExtra(EXTRA_ALARM_TRIGGER_TIME, alarmTriggerTime)
+    }
+
+    /**
+     * Changes an open ringer screen to the given alarm.
+     */
+    fun update(context: Context, alarmId: Int, alarmLabel: String?, alarmTriggerTime: String) {
+      Intent(ACTION_UPDATE)
+        .setPackage(context.packageName)
+        .putExtras(buildIntent(context, alarmId, alarmLabel, alarmTriggerTime))
+        .also { context.sendBroadcast(it) }
     }
 
     fun dismiss(context: Context) {

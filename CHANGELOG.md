@@ -2,6 +2,12 @@
 
 Every release requires Android 12 or later.
 
+## Unreleased
+
+- An alarm rings during a phone or internet call, at an eighth of its volume until the call ends. Another app that starts to play leaves a ringing alarm playing.
+- When a second alarm rings over the first, the open alarm screen changes to the second alarm. Snooze and Dismiss apply to it.
+- The sound editor stays open while it saves, so a recording that can't be saved is still there for another try.
+
 ## [1.6.2](https://github.com/moonwhaler/hush/releases/tag/1.6.2) - 2026-12-18
 
 - A snoozed alarm rings at the end of its snooze after Hush or the phone restarts, or the clock or the time zone changes.

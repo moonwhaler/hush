@@ -12,13 +12,16 @@ import androidx.media3.common.C
 
 /**
  * A convenient wrapper to manage audio focus using the [AudioManager] system service.
+ *
+ * With the attributes of an alarm, playback also starts when the system refuses or delays the focus, as it does during
+ * a phone call, and goes on when another app takes the focus for good. Only a temporary loss pauses it.
  */
 class AudioFocusManager(context: Context) : AudioManager.OnAudioFocusChangeListener {
 
   private val audioManager: AudioManager = requireNotNull(context.getSystemService())
 
   /**
-   * Indicates if the [AudioFocusManager] instance currently possesses audio focus.
+   * Indicates if the [AudioFocusManager] instance currently possesses audio focus or plays an alarm without it.
    */
   var hasFocus = false
     private set
@@ -26,6 +29,7 @@ class AudioFocusManager(context: Context) : AudioManager.OnAudioFocusChangeListe
   private var playbackDelayed = false
   private var resumeOnFocusGain = false
   private var isDisabled = false
+  private var isAlarm = false
   private var listener: Listener? = null
   private var focusRequest: AudioFocusRequestCompat? = null
 
@@ -44,6 +48,7 @@ class AudioFocusManager(context: Context) : AudioManager.OnAudioFocusChangeListe
 
       AudioManager.AUDIOFOCUS_LOSS -> {
         Log.i(LOG_TAG, "onAudioFocusChange: permanently lost audio focus")
+        if (isAlarm) return
         hasFocus = false
         resumeOnFocusGain = true
         playbackDelayed = false
@@ -82,27 +87,28 @@ class AudioFocusManager(context: Context) : AudioManager.OnAudioFocusChangeListe
       return
     }
 
-    when (AudioManagerCompat.requestAudioFocus(audioManager, requireFocusRequest())) {
-      AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+    val result = AudioManagerCompat.requestAudioFocus(audioManager, requireFocusRequest())
+    when {
+      isAlarm || result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+        Log.i(LOG_TAG, "requestFocus: starting playback, audio focus request result=$result")
+        hasFocus = true
+        playbackDelayed = false
+        resumeOnFocusGain = false
+        listener?.onAudioFocusGained()
+      }
+
+      result == AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
         Log.i(LOG_TAG, "requestFocus: audio focus request is delayed")
         playbackDelayed = true
         hasFocus = false
         resumeOnFocusGain = false
       }
 
-      AudioManager.AUDIOFOCUS_REQUEST_FAILED -> {
+      else -> {
         Log.w(LOG_TAG, "requestFocus: audio focus request failed")
         hasFocus = false
         playbackDelayed = false
         resumeOnFocusGain = false
-      }
-
-      AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
-        Log.i(LOG_TAG, "requestFocus: audio focus request granted")
-        hasFocus = true
-        playbackDelayed = false
-        resumeOnFocusGain = false
-        listener?.onAudioFocusGained()
       }
     }
   }
@@ -141,6 +147,7 @@ class AudioFocusManager(context: Context) : AudioManager.OnAudioFocusChangeListe
     }
 
     focusRequest = buildFocusRequest(audioAttributes)
+    isAlarm = audioAttributes.usage == C.USAGE_ALARM
     if (shouldRequest) {
       requestFocus()
     }

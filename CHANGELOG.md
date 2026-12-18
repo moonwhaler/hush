@@ -12,6 +12,8 @@ Every release requires Android 12 or later.
 - The alarm screen opens on every ring, also after a snooze, and closes when its alarm ends while the screen is off.
 - Alarms set by other apps with an invalid time or weekday open the alarms tab instead of being saved.
 - A new sound or recording is saved to the end when the editor is closed during "Saving the sound…". A finished recording opens in the editor when Android ended Hush in the background.
+- Going back from a running recording or from a new recording in the editor asks before the recording is discarded.
+- The sound editor keeps the chosen loop and crossfade when Android ends Hush in the background.
 - Dragging the loop in the sound editor works at the very start and end of a recording, where it could close the app.
 - A mix link with missing or invalid volumes shows a message instead of closing the app.
 - Restoring a backup finishes in the background. Files that aren't backups are rejected also when they are large, and packs with an invalid address are left out of the pack download.

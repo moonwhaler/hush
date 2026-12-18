@@ -435,26 +435,66 @@ class SoundPlaybackServiceTest {
   }
 
   @Test
-  fun controller_setAudioUsage() {
-    every { anyConstructed<SoundPlayerManager>().setAudioAttributes(any()) } returns Unit
-    every { anyConstructed<SoundPlaybackMediaSession>().setAudioAttributes(any()) } returns Unit
-    setUpServiceAndController()
-    listOf(
-      Pair(
-        SoundPlaybackService.Controller.AUDIO_USAGE_ALARM,
-        SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES,
-      ),
-      Pair(
-        SoundPlaybackService.Controller.AUDIO_USAGE_MEDIA,
-        SoundPlayerManager.DEFAULT_AUDIO_ATTRIBUTES,
-      ),
-    ).forEach { (usage, attrs) ->
-      controller.setAudioUsage(usage)
-      verify(exactly = 1) {
-        anyConstructed<SoundPlayerManager>().setAudioAttributes(attrs)
-        anyConstructed<SoundPlaybackMediaSession>().setAudioAttributes(attrs)
-      }
+  fun controller_startAlarm_raisesTheVolumeAndRestoresItAfterwards() {
+    val volumes = setUpAlarmTest()
+    controller.setVolume(0.1F)
+    controller.startAlarm(alarmPreset, 1.minutes)
+    verify(exactly = 1) {
+      anyConstructed<SoundPlayerManager>().setAudioAttributes(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES)
+      anyConstructed<SoundPlaybackMediaSession>().setAudioAttributes(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES)
+      anyConstructed<SoundPlayerManager>().playPreset(alarmPreset.mix)
     }
+
+    ShadowLooper.idleMainLooper(30, TimeUnit.SECONDS)
+    assertEquals(0.5F, volumes.last(), 0.05F)
+    ShadowLooper.idleMainLooper(31, TimeUnit.SECONDS)
+    assertEquals(1F, volumes.last())
+
+    controller.stopAlarm()
+    ShadowLooper.idleMainLooper(1, TimeUnit.MINUTES)
+    assertEquals(0.1F, volumes.last())
+    verify(exactly = 1) {
+      anyConstructed<SoundPlayerManager>().pause(true)
+      anyConstructed<SoundPlayerManager>().setAudioAttributes(SoundPlayerManager.DEFAULT_AUDIO_ATTRIBUTES)
+    }
+  }
+
+  @Test
+  fun controller_startAlarm_withoutRampPlaysAtFullVolume() {
+    val volumes = setUpAlarmTest()
+    controller.setVolume(0F)
+    controller.startAlarm(alarmPreset, Duration.ZERO)
+    ShadowLooper.idleMainLooper()
+    assertEquals(1F, volumes.last())
+  }
+
+  @Test
+  fun controller_startAlarm_overARingingAlarmKeepsTheVolumeBeforeBoth() {
+    val volumes = setUpAlarmTest()
+    controller.setVolume(0.3F)
+    controller.startAlarm(alarmPreset, 1.minutes)
+    ShadowLooper.idleMainLooper(30, TimeUnit.SECONDS)
+    controller.startAlarm(alarmPreset, 1.minutes)
+    controller.stopAlarm()
+    assertEquals(0.3F, volumes.last())
+  }
+
+  @Test
+  fun controller_startAlarm_keepsRingingThroughTheSleepTimerAndUnpluggedHeadphones() {
+    setUpAlarmTest()
+    controller.scheduleStop(10_000)
+    controller.startAlarm(alarmPreset, 1.minutes)
+    assertEquals(0, controller.getStopScheduleRemainingMillis())
+    service.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+    ShadowLooper.idleMainLooper(20, TimeUnit.SECONDS)
+    verify(exactly = 0) { anyConstructed<SoundPlayerManager>().pause(any()) }
+  }
+
+  @Test
+  fun controller_stopAlarm_leavesAMixAloneWhenNoAlarmRings() {
+    setUpAlarmTest()
+    controller.stopAlarm()
+    verify(exactly = 0) { anyConstructed<SoundPlayerManager>().pause(any()) }
   }
 
   @Test
@@ -662,6 +702,25 @@ class SoundPlaybackServiceTest {
     verify(exactly = 1) { anyConstructed<SoundPlayerManager>().playPreset(next.mix) }
   }
 
+  private val alarmPreset = Preset("alarm", sortedMapOf("noise.pink" to 0.5F))
+
+  /**
+   * @return the main volumes that the service sets, in their order.
+   */
+  private fun setUpAlarmTest(): List<Float> {
+    val volumes = mutableListOf<Float>()
+    every { anyConstructed<SoundPlayerManager>().playPreset(any()) } returns Unit
+    every { anyConstructed<SoundPlayerManager>().pause(any()) } returns Unit
+    every { anyConstructed<SoundPlayerManager>().setAudioAttributes(any()) } returns Unit
+    every { anyConstructed<SoundPlaybackMediaSession>().setAudioAttributes(any()) } returns Unit
+    setUpServiceAndController()
+    every { anyConstructed<SoundPlayerManager>().setVolume(any()) } answers {
+      volumes += firstArg<Float>()
+      service.onSoundPlayerManagerVolumeChange(firstArg())
+    }
+    return volumes
+  }
+
   /**
    * Plays [preset] through the controller, with [match] as the saved preset that has exactly its sounds.
    */
@@ -689,12 +748,12 @@ class SoundPlaybackServiceTest {
     controller = SoundPlaybackService.Controller(
       spyk(service) {
         every { startService(match { it.component?.className == serviceName }) } answers {
-          onStartCommand(firstArg(), 0, 0)
+          service.onStartCommand(firstArg(), 0, 0)
           firstArg<Intent>().component
         }
 
         every { startForegroundService(match { it.component?.className == serviceName }) } answers {
-          onStartCommand(firstArg(), 0, 0)
+          service.onStartCommand(firstArg(), 0, 0)
           firstArg<Intent>().component
         }
 

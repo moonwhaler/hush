@@ -19,6 +19,7 @@ import dagger.hilt.android.testing.UninstallModules
 import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import org.hamcrest.Matchers.*
 import org.junit.Assert.*
@@ -41,6 +42,7 @@ class SetAlarmHandlerActivityTest {
   @Before
   fun setUp() {
     alarmRepositoryMock = mockk(relaxed = true)
+    every { alarmRepositoryMock.canScheduleAlarms() } returns true
   }
 
   @Test
@@ -60,6 +62,16 @@ class SetAlarmHandlerActivityTest {
       ),
       TestCase(
         setAlarmIntent = buildSetAlarmIntent(hour = null, minute = null),
+        expectedAlarm = null,
+        shouldOpenAlarms = true,
+      ),
+      TestCase(
+        setAlarmIntent = buildSetAlarmIntent(hour = 30, minute = 0),
+        expectedAlarm = null,
+        shouldOpenAlarms = true,
+      ),
+      TestCase(
+        setAlarmIntent = buildSetAlarmIntent(hour = 1, minute = 10, days = arrayListOf(8)),
         expectedAlarm = null,
         shouldOpenAlarms = true,
       ),
@@ -124,7 +136,7 @@ class SetAlarmHandlerActivityTest {
         }
       } finally {
         Intents.release()
-        clearMocks(alarmRepositoryMock)
+        clearMocks(alarmRepositoryMock, answers = false)
       }
     }
   }

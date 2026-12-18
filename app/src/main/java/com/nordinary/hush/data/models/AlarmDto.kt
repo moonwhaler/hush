@@ -12,4 +12,6 @@ data class AlarmDto(
   val weeklySchedule: Int,
   val presetId: String?,
   val vibrate: Boolean,
+  /** The epoch time at which the alarm rings again after a snooze, or `null` when it isn't snoozed. */
+  val snoozedUntilMillis: Long? = null,
 )

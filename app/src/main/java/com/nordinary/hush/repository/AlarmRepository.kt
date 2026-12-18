@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.os.Build
 import androidx.room.withTransaction
 import com.nordinary.hush.data.AppDatabase
+import com.nordinary.hush.data.models.AlarmDto
 import com.nordinary.hush.models.Alarm
 import com.nordinary.hush.models.toDomainEntity
 import com.nordinary.hush.models.toRoomDto
@@ -20,15 +21,18 @@ class AlarmRepository(
   private val pendingIntentBuilder: PendingIntentBuilder,
 ) {
 
+  /**
+   * Saves and schedules [alarm]. A change of its time, its days or its switch ends a snooze.
+   *
+   * @return the id of the saved alarm.
+   */
   suspend fun save(alarm: Alarm): Int {
-    val alarmId = appDb.alarms().save(alarm.toRoomDto())
-    val saved = alarm.copy(id = alarmId.toInt())
-    alarmManager.cancel(saved)
-    if (saved.isEnabled) {
-      alarmManager.setAlarmClock(saved)
-    }
+    val previous = appDb.alarms().getById(alarm.id)
+    val keepsSnooze = previous?.isEnabled == alarm.isEnabled &&
+      previous.minuteOfDay == alarm.minuteOfDay &&
+      previous.weeklySchedule == alarm.weeklySchedule
 
-    return saved.id
+    return save(alarm.toRoomDto().copy(snoozedUntilMillis = previous?.snoozedUntilMillis.takeIf { keepsSnooze }))
   }
 
   suspend fun delete(alarm: Alarm) {
@@ -54,29 +58,22 @@ class AlarmRepository(
 
   fun canScheduleAlarms(): Boolean = alarmManager.canScheduleExactAlarms()
 
-  suspend fun reportTrigger(alarmId: Int, isSnoozed: Boolean) {
-    val alarm = get(alarmId) ?: return
-    if (alarm.weeklySchedule == 0) {
-      appDb.alarms().save(alarm.copy(isEnabled = false).toRoomDto())
-    }
+  /**
+   * Schedules the next ring of an alarm that starts to ring. An alarm without weekdays turns off.
+   */
+  suspend fun onRing(alarmId: Int) {
+    val alarm = appDb.alarms().getById(alarmId) ?: return
+    save(alarm.copy(isEnabled = alarm.isEnabled && alarm.weeklySchedule != 0, snoozedUntilMillis = null))
+  }
 
-    alarmManager.cancel(alarm)
-    if (isSnoozed) {
-      val snoozeMillis = settingsRepository.getAlarmSnoozeDuration().inWholeMilliseconds
-      alarmManager.setAlarmClock(alarm, System.currentTimeMillis() + snoozeMillis)
-    } else if (alarm.weeklySchedule != 0) {
-      alarmManager.setAlarmClock(alarm)
-    }
+  suspend fun snooze(alarmId: Int) {
+    val alarm = appDb.alarms().getById(alarmId) ?: return
+    val snoozeMillis = settingsRepository.getAlarmSnoozeDuration().inWholeMilliseconds
+    save(alarm.copy(snoozedUntilMillis = System.currentTimeMillis() + snoozeMillis))
   }
 
   suspend fun rescheduleAll() {
-    appDb.alarms()
-      .listEnabled()
-      .map { it.toDomainEntity(null) } // preset association is not needed here
-      .forEach { alarm ->
-        alarmManager.cancel(alarm)
-        alarmManager.setAlarmClock(alarm)
-      }
+    appDb.alarms().listScheduled().forEach(::schedule)
   }
 
   /**
@@ -89,16 +86,32 @@ class AlarmRepository(
   suspend fun disableAll() {
     appDb.withTransaction {
       appDb.alarms()
-        .listEnabled()
+        .listScheduled()
         .forEach { alarmDto ->
           alarmManager.cancel(alarmDto.toDomainEntity(null)) // preset association is not needed here
-          appDb.alarms().save(alarmDto.copy(isEnabled = false))
+          appDb.alarms().save(alarmDto.copy(isEnabled = false, snoozedUntilMillis = null))
         }
     }
   }
 
-  private fun AlarmManager.setAlarmClock(alarm: Alarm) {
-    setAlarmClock(alarm, alarm.getTriggerTimeMillis())
+  private suspend fun save(alarmDto: AlarmDto): Int {
+    val alarmId = appDb.alarms().save(alarmDto).toInt()
+    schedule(alarmDto.copy(id = alarmId))
+    return alarmId
+  }
+
+  /**
+   * Replaces the scheduled trigger of an alarm with the end of its snooze or its next regular time.
+   */
+  private fun schedule(alarmDto: AlarmDto) {
+    val alarm = alarmDto.toDomainEntity(null) // preset association is not needed here
+    val now = System.currentTimeMillis()
+    alarmManager.cancel(alarm)
+    val triggerTimeMillis = alarmDto.snoozedUntilMillis?.takeIf { it > now }
+      ?: alarm.getTriggerTimeMillis(now).takeIf { alarm.isEnabled }
+      ?: return
+
+    alarmManager.setAlarmClock(alarm, triggerTimeMillis)
   }
 
   private fun AlarmManager.setAlarmClock(alarm: Alarm, triggerTimeMillis: Long) {

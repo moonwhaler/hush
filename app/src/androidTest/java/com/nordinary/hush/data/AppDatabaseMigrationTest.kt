@@ -152,6 +152,24 @@ class AppDatabaseMigrationTest {
     }
   }
 
+  @Test
+  fun migrate8To9_keepsAlarmsWithoutSnooze() {
+    helper.createDatabase(DB_NAME, 8).use { db ->
+      db.execSQL(
+        "INSERT INTO alarm (label, isEnabled, minuteOfDay, weeklySchedule, presetId, vibrate) " +
+          "VALUES ('Wake up', 1, 420, 31, 'p1', 1)",
+      )
+    }
+
+    helper.runMigrationsAndValidate(DB_NAME, 9, true).use { db ->
+      db.query("SELECT label, snoozedUntilMillis FROM alarm").use {
+        it.moveToFirst()
+        assertEquals("Wake up", it.getString(0))
+        assertTrue(it.isNull(1))
+      }
+    }
+  }
+
   private companion object {
     const val DB_NAME = "migration-test"
   }

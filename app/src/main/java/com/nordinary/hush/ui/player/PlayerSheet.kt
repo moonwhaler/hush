@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -41,7 +43,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayerManager
@@ -155,7 +156,6 @@ internal fun PlayerContent(
       status = playerStatus(state = state, soundCount = sounds.size, timer = null, changed = changed),
       timer = timer ?: stringResource(R.string.sleep_timer_hint).takeUnless { changed || ringUsed },
       playing = playing,
-      dragging = preview != null,
       dial = {
         TimerDial(
           remainingMillis = remainingMillis,
@@ -321,8 +321,7 @@ internal fun PlayerContent(
 
 /**
  * The mix's name, its [status], the [timer] text and the stop and play buttons beside the sleep timer's [dial], or below
- * it where [dialFitsBeside] finds no room, with the [timerActions] in a row below both. While the dial is [dragging], the
- * words keep their height, so a shorter timer text does not move the dial under the finger.
+ * it where [dialFitsBeside] finds no room, with the [timerActions] in a row below both.
  */
 @Composable
 private fun PlayerScene(
@@ -330,34 +329,26 @@ private fun PlayerScene(
   status: String,
   timer: String?,
   playing: Boolean,
-  dragging: Boolean,
   dial: @Composable () -> Unit,
   timerActions: @Composable () -> Unit,
   onStop: () -> Unit,
   onTogglePlayback: () -> Unit,
 ) {
   BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(PLAYER_SCENE_TAG)) {
-    val density = LocalDensity.current
-    val beside = dialFitsBeside(maxWidth, density.fontScale)
-    var restingHeight by remember { mutableIntStateOf(0) }
-    val heldHeight = if (dragging) with(density) { restingHeight.toDp() } else 0.dp
-    val header = Modifier
-      .heightIn(min = heldHeight)
-      .onSizeChanged { if (!dragging) restingHeight = it.height }
-
+    val beside = dialFitsBeside(maxWidth, LocalDensity.current.fontScale)
     val mix = @Composable { alignment: Alignment.Horizontal, modifier: Modifier ->
       MixHeader(name, status, timer, playing, alignment, onStop, onTogglePlayback, modifier)
     }
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
       if (beside) {
         Row(horizontalArrangement = Arrangement.spacedBy(DIAL_GAP)) {
-          mix(Alignment.Start, header.weight(1F).align(Alignment.CenterVertically))
+          mix(Alignment.Start, Modifier.weight(1F).align(Alignment.CenterVertically))
           dial()
         }
       } else {
         dial()
-        mix(Alignment.CenterHorizontally, header)
+        mix(Alignment.CenterHorizontally, Modifier)
       }
 
       Row(
@@ -375,7 +366,8 @@ internal fun dialFitsBeside(width: Dp, fontScale: Float): Boolean =
   width - DIAL_SIZE - DIAL_GAP >= MIN_HEADER_WIDTH * fontScale
 
 /**
- * The playing mix in words, with the stop and play buttons. The [timer] line keeps its height while it is empty.
+ * The playing mix in words, with the stop and play buttons. The [timer] text is always one line high, also while it is
+ * empty, and shrinks rather than wraps, so nothing moves while the dial is dragged.
  */
 @Composable
 private fun MixHeader(
@@ -398,14 +390,20 @@ private fun MixHeader(
       overflow = TextOverflow.Ellipsis,
     )
 
-    listOf(status, timer.orEmpty()).forEach { line ->
-      Text(
-        text = line,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = textAlign,
-      )
-    }
+    val statusStyle = MaterialTheme.typography.bodyMedium
+    val statusColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(text = status, style = statusStyle, color = statusColor, textAlign = textAlign)
+    Text(
+      text = timer.orEmpty(),
+      style = statusStyle,
+      color = statusColor,
+      textAlign = textAlign,
+      maxLines = 1,
+      autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = statusStyle.fontSize),
+      modifier = Modifier
+        .height(with(LocalDensity.current) { statusStyle.lineHeight.toDp() })
+        .wrapContentHeight(unbounded = true),
+    )
 
     Row(
       Modifier.padding(top = 12.dp),

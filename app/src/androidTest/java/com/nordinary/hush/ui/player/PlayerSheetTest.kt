@@ -32,6 +32,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.DpRect
 import com.nordinary.hush.R
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.repository.PresetRepository
@@ -218,33 +219,24 @@ class PlayerSheetTest {
   }
 
   @Test
-  fun dialStaysInPlaceWhileDragged() {
+  fun nothingMovesWhileTheTimerIsSetAndTurnedOff() {
     val long = Preset("Rain on the old tin roof behind the mountain cabin", sortedMapOf(WHITE_NOISE to 0.8F))
     playback.currentPreset.value = long
     launchHome(HomeTab.SOUNDS).use {
       openSheet(long.name)
-      val rest = dial().getBoundsInRoot()
-      dial().performTouchInput {
-        down(ringPoint(0))
-        (3..30 step 3).forEach { moveTo(ringPoint(it)) }
+      hint().assertExists()
+      val rest = sceneBounds(long.name)
+      dial().performTouchInput { down(ringPoint(0)) }
+      (5 until DIAL_TURN_MINUTES step 5).forEach { minutes ->
+        dial().performTouchInput { moveTo(ringPoint(minutes)) }
+        assertEquals("at $minutes minutes", rest, sceneBounds(long.name))
       }
-      hint().assertDoesNotExist()
-      assertEquals(rest, dial().getBoundsInRoot())
       dial().performTouchInput { up() }
-    }
-  }
-
-  @Test
-  fun playStaysInPlaceWhenTheTimerIsTurnedOff() {
-    launchHome(HomeTab.SOUNDS).use {
-      openSheet()
-      dial().performTouchInput { click(ringPoint(30)) }
-      val play = inScene(hasContentDescription(string(R.string.pause)))
       composeRule.onNodeWithText(string(R.string.sleep_timer_off)).assertExists()
-      val running = play.getBoundsInRoot()
+      assertEquals("with the timer set", rest, sceneBounds(long.name))
       composeRule.onNodeWithText(string(R.string.sleep_timer_off)).performClick()
       composeRule.onNodeWithText(string(R.string.sleep_timer_off)).assertDoesNotExist()
-      assertEquals(running, play.getBoundsInRoot())
+      assertEquals("with the timer off", rest, sceneBounds(long.name))
     }
   }
 
@@ -424,6 +416,10 @@ class PlayerSheetTest {
 
   private fun inScene(matcher: SemanticsMatcher) =
     composeRule.onNode(matcher and hasAnyAncestor(hasTestTag(PLAYER_SCENE_TAG)))
+
+  private fun sceneBounds(name: String): List<DpRect> =
+    listOf(inScene(hasText(name)), inScene(hasContentDescription(string(R.string.pause))), dial())
+      .map { it.getBoundsInRoot() }
 
   private fun dial() = composeRule.onNodeWithContentDescription(string(R.string.sleep_timer))
 

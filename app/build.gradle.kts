@@ -25,18 +25,6 @@ android {
     buildConfigField("String", "PACK_INDEX_URL", "\"$defaultPackIndexUrl\"")
   }
 
-  signingConfigs {
-    create("release") {
-      val keystore = rootProject.file("keystore.jks")
-      if (keystore.exists()) {
-        storeFile = keystore
-        keyAlias = System.getenv("KEY_ALIAS")
-        storePassword = System.getenv("STORE_PASSWORD")
-        keyPassword = System.getenv("KEY_PASSWORD")
-      }
-    }
-  }
-
   androidResources {
     noCompress += "opus"
   }
@@ -56,7 +44,6 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
     }
   }
 

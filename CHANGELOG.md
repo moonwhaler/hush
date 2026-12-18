@@ -2,6 +2,10 @@
 
 Every release requires Android 12 or later.
 
+## Unreleased
+
+- Releases are signed with a release key of their own and install as an update over earlier releases. The certificate has the SHA-256 digest `3f57dff90dd831a2c7a555af40f17863e9e84b507c7ce66a66a0913559df8068`.
+
 ## [1.6.0](https://github.com/moonwhaler/hush/releases/tag/1.6.0) - 2026-12-17
 
 - The player shows a sleep-timer dial: a ring around the moon whose arc is the time left, one turn being 2 hours. Dragging the ring sets the timer in 5-minute steps; dragging back to 0 turns it off. The moon's phase shows the share of the timer left since it was set.

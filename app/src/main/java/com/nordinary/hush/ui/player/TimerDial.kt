@@ -69,7 +69,7 @@ import kotlin.math.sin
 
 /**
  * The sleep timer as a dial: around a moon with the [lit] share of the timer left, a ring with a scale in minutes whose
- * arc from 12 o'clock is the time left, one turn being [DIAL_TURN_MINUTES]. A timer longer than a turn fills the ring
+ * arc from 12 o'clock is the time left, one turn being [DIAL_TURN_MINUTES]; the scale's top reads 0 without a timer. A timer longer than a turn fills the ring
  * and adds an outer line. Dragging along the ring moves the time from where it stands in steps of [DIAL_STEP_MINUTES],
  * shown through [preview] and [onPreview] while the finger moves, and sets it with [onSet] when lifted, 0 turning the
  * timer off. A tap on the ring or its scale sets the time there. While a new time is dragged, it stands in the moon.
@@ -97,6 +97,7 @@ internal fun TimerDial(
   val track = colors.onSurface.copy(alpha = TRACK_ALPHA * alpha)
   val dragging = preview != null
   val scaleAlpha by animateFloatAsState(if (remainingMillis == null || dragging) 1F else RUNNING_SCALE_ALPHA)
+  val scaleTop = if (remainingMillis == null && !dragging) 0 else DIAL_TURN_MINUTES
   val moonAlpha by animateFloatAsState(if (dragging) DRAGGED_MOON_ALPHA else 1F)
   val scaleColor = colors.onSurfaceVariant
   val textMeasurer = rememberTextMeasurer()
@@ -154,7 +155,7 @@ internal fun TimerDial(
     Canvas(Modifier.fillMaxSize()) {
       val radius = RING_RADIUS.toPx()
       val width = RING_WIDTH.toPx()
-      drawScale(textMeasurer, numberStyle, scaleColor.copy(alpha = alpha * scaleAlpha))
+      drawScale(textMeasurer, numberStyle, scaleColor.copy(alpha = alpha * scaleAlpha), scaleTop)
       drawCircle(track, radius, style = Stroke(width))
       val sweep = (shown.value / DIAL_TURN_MINUTES).coerceIn(0F, 1F) * 360F
       if (sweep > 0F) drawDialArc(accent, radius, sweep, width)
@@ -261,7 +262,7 @@ private fun DraggedTime(minutes: Int) {
     color = MaterialTheme.colorScheme.onSurface,
     style = MaterialTheme.typography.headlineMedium,
     maxLines = 1,
-    autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 28.sp),
+    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 21.sp),
     modifier = Modifier.width(PREVIEW_WIDTH).wrapContentWidth().clearAndSetSemantics {},
   )
 }
@@ -286,9 +287,10 @@ internal fun MiniTimer(remainingMillis: Long, lit: Float, modifier: Modifier = M
 }
 
 /**
- * The dial's scale outside the ring: a mark every [MARK_MINUTES], longer and with its number every [NUMBER_MINUTES].
+ * The dial's scale outside the ring: a mark every [MARK_MINUTES], longer and with its number every [NUMBER_MINUTES],
+ * the one at 12 o'clock being [top].
  */
-private fun DrawScope.drawScale(measurer: TextMeasurer, style: TextStyle, color: Color) {
+private fun DrawScope.drawScale(measurer: TextMeasurer, style: TextStyle, color: Color, top: Int) {
   val numberStyle = style.copy(fontSize = min(style.fontSize.toDp(), MAX_NUMBER_SIZE).toSp())
   for (minutes in MARK_MINUTES..DIAL_TURN_MINUTES step MARK_MINUTES) {
     val numbered = minutes % NUMBER_MINUTES == 0
@@ -302,7 +304,7 @@ private fun DrawScope.drawScale(measurer: TextMeasurer, style: TextStyle, color:
     )
 
     if (numbered) {
-      val number = measurer.measure(minutes.toString(), numberStyle)
+      val number = measurer.measure((if (minutes == DIAL_TURN_MINUTES) top else minutes).toString(), numberStyle)
       val position = dialPoint(NUMBER_RADIUS.toPx(), angle)
       drawText(number, color, position - Offset(number.size.width / 2F, number.size.height / 2F))
     }
@@ -373,7 +375,8 @@ internal fun tapDialMinutes(angle: Float): Int? =
 
 internal const val DIAL_TURN_MINUTES = 120
 internal const val DIAL_STEP_MINUTES = 5
-internal val RING_RADIUS = 65.dp
+internal val DIAL_SIZE = 170.dp
+internal val RING_RADIUS = 52.dp
 
 private const val MILLIS_PER_MINUTE = 60_000F
 private const val PAUSED_ALPHA = 0.5F
@@ -391,15 +394,14 @@ private const val GLOW_REACH = 1.25F
 private const val GLOW_BREATH = 0.04F
 private const val GLOW_PACE = 0.6F
 private const val MINI_TRACK_ALPHA = 0.25F
-private val DIAL_SIZE = 204.dp
-private val MOON_SIZE = 100.dp
-private val PREVIEW_WIDTH = 88.dp
-private val MARK_START = 78.dp
-private val SHORT_MARK = 3.dp
-private val LONG_MARK = 5.dp
+private val MOON_SIZE = 78.dp
+private val PREVIEW_WIDTH = 84.dp
+private val MARK_START = 65.dp
+private val SHORT_MARK = 2.5.dp
+private val LONG_MARK = 4.dp
 private val MARK_WIDTH = 1.5.dp
-private val NUMBER_RADIUS = 93.dp
-private val MAX_NUMBER_SIZE = 13.dp
+private val NUMBER_RADIUS = 78.dp
+private val MAX_NUMBER_SIZE = 12.dp
 private val RING_WIDTH = 6.dp
 private val KNOB_RADIUS = 10.dp
 private val KNOB_RIM = 2.dp

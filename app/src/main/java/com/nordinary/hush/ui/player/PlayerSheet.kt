@@ -3,12 +3,14 @@ package com.nordinary.hush.ui.player
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -39,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,7 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -56,6 +61,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
@@ -146,13 +152,10 @@ internal fun PlayerContent(
     val timer = timerStatus(preview, remainingMillis)
     PlayerScene(
       name = preset?.name ?: stringResource(R.string.unsaved_preset),
-      status = playerStatus(
-        state = state,
-        soundCount = sounds.size,
-        timer = timer ?: stringResource(R.string.sleep_timer_hint).takeUnless { changed || ringUsed },
-        changed = changed,
-      ),
+      status = playerStatus(state = state, soundCount = sounds.size, timer = null, changed = changed),
+      timer = timer ?: stringResource(R.string.sleep_timer_hint).takeUnless { changed || ringUsed },
       playing = playing,
+      dragging = preview != null,
       dial = {
         TimerDial(
           remainingMillis = remainingMillis,
@@ -317,42 +320,95 @@ internal fun PlayerContent(
 }
 
 /**
- * The sleep timer's [dial] above the mix's [name] and [status], with the [timerActions] and the stop and play
- * buttons below.
+ * The mix's name, its [status], the [timer] text and the stop and play buttons beside the sleep timer's [dial], or below
+ * it where [dialFitsBeside] finds no room, with the [timerActions] in a row below both. While the dial is [dragging], the
+ * words keep their height, so a shorter timer text does not move the dial under the finger.
  */
 @Composable
 private fun PlayerScene(
   name: String,
   status: String,
+  timer: String?,
   playing: Boolean,
+  dragging: Boolean,
   dial: @Composable () -> Unit,
   timerActions: @Composable () -> Unit,
   onStop: () -> Unit,
   onTogglePlayback: () -> Unit,
 ) {
-  Column(
-    horizontalAlignment = Alignment.CenterHorizontally,
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(PLAYER_SCENE_TAG),
-  ) {
-    dial()
+  BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 24.dp).testTag(PLAYER_SCENE_TAG)) {
+    val density = LocalDensity.current
+    val beside = dialFitsBeside(maxWidth, density.fontScale)
+    var restingHeight by remember { mutableIntStateOf(0) }
+    val heldHeight = if (dragging) with(density) { restingHeight.toDp() } else 0.dp
+    val header = Modifier
+      .heightIn(min = heldHeight)
+      .onSizeChanged { if (!dragging) restingHeight = it.height }
+
+    val mix = @Composable { alignment: Alignment.Horizontal, modifier: Modifier ->
+      MixHeader(name, status, timer, playing, alignment, onStop, onTogglePlayback, modifier)
+    }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      if (beside) {
+        Row(horizontalArrangement = Arrangement.spacedBy(DIAL_GAP)) {
+          mix(Alignment.Start, header.weight(1F).align(Alignment.CenterVertically))
+          dial()
+        }
+      } else {
+        dial()
+        mix(Alignment.CenterHorizontally, header)
+      }
+
+      Row(
+        Modifier.padding(top = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+      ) { timerActions() }
+    }
+  }
+}
+
+/**
+ * Whether a scene [width] wide has room for the mix's name and buttons beside the dial at the system's [fontScale].
+ */
+internal fun dialFitsBeside(width: Dp, fontScale: Float): Boolean =
+  width - DIAL_SIZE - DIAL_GAP >= MIN_HEADER_WIDTH * fontScale
+
+/**
+ * The playing mix in words, with the stop and play buttons. The [timer] line keeps its height while it is empty.
+ */
+@Composable
+private fun MixHeader(
+  name: String,
+  status: String,
+  timer: String?,
+  playing: Boolean,
+  alignment: Alignment.Horizontal,
+  onStop: () -> Unit,
+  onTogglePlayback: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val textAlign = if (alignment == Alignment.Start) TextAlign.Start else TextAlign.Center
+  Column(modifier, horizontalAlignment = alignment) {
     Text(
       text = name,
       style = MaterialTheme.typography.headlineSmall,
-      textAlign = TextAlign.Center,
-      maxLines = 2,
+      textAlign = textAlign,
+      maxLines = 3,
       overflow = TextOverflow.Ellipsis,
     )
 
-    Text(
-      text = status,
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = TextAlign.Center,
-    )
+    listOf(status, timer.orEmpty()).forEach { line ->
+      Text(
+        text = line,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = textAlign,
+      )
+    }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) { timerActions() }
     Row(
-      Modifier.padding(top = 8.dp),
+      Modifier.padding(top = 12.dp),
       horizontalArrangement = Arrangement.spacedBy(16.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -385,6 +441,8 @@ private fun ButtonLabel(@DrawableRes icon: Int, text: String) {
 internal const val PLAYER_SCENE_TAG = "playerScene"
 
 private val TOP_FADE = 24.dp
+private val DIAL_GAP = 12.dp
+private val MIN_HEADER_WIDTH = 130.dp
 
 @Composable
 private fun VolumeRow(

@@ -154,7 +154,7 @@ class AlarmRingerServiceTest {
 
       assertEquals(testCase.expectVibrate, shadowOf(vibrator).isVibrating)
       val notifications = shadowNotificationManager.activeNotifications
-        .filter { it.id == AlarmRingerService.NOTIFICATION_ID_ALARM }
+        .filter { it.id == AlarmRingerService.notificationId(testCase.alarm.id) }
       assertEquals(1, notifications.size)
       assertTrue(notifications.firstOrNull()?.isOngoing ?: false)
     }
@@ -172,6 +172,21 @@ class AlarmRingerServiceTest {
     verify(exactly = 1) {
       playbackServiceControllerMock.startAlarm(match { it.soundStates.keys == setOf("noise.white") }, 1.minutes)
     }
+  }
+
+  @Test
+  fun ringer_overARingingAlarm_changesToTheNewAlarm() = runTest {
+    coEvery { alarmRepositoryMock.get(1) } returns buildAlarm(null, vibrate = true)
+    coEvery { alarmRepositoryMock.get(2) } returns buildAlarm(null, vibrate = false).copy(id = 2, label = "second")
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val service = Robolectric.buildService(AlarmRingerService::class.java).create().get()
+    service.onStartCommand(AlarmRingerService.buildRingIntent(context, 1), 0, 0)
+    assertTrue(shadowOf(vibrator).isVibrating)
+
+    service.onStartCommand(AlarmRingerService.buildRingIntent(context, 2), 0, 1)
+    verify(exactly = 1) { uiControllerMock.update(2, "second", any()) }
+    assertEquals(AlarmRingerService.notificationId(2), shadowOf(service).lastForegroundNotificationId)
+    assertFalse(shadowOf(vibrator).isVibrating)
   }
 
   @Test
@@ -199,7 +214,7 @@ class AlarmRingerServiceTest {
       shadowNotificationManager.activeNotifications
         .filter {
           (expectDismissed[i] && it.id == AlarmRingerService.NOTIFICATION_ID_MISSED) ||
-            it.id == AlarmRingerService.NOTIFICATION_ID_ALARM
+            it.id == AlarmRingerService.notificationId(1)
         }
         .also { assertTrue(it.isNotEmpty()) }
     }
@@ -222,7 +237,7 @@ class AlarmRingerServiceTest {
     }
 
     shadowNotificationManager.activeNotifications
-      .filter { it.id == AlarmRingerService.NOTIFICATION_ID_ALARM }
+      .filter { it.id == AlarmRingerService.notificationId(1) }
       .also { assertTrue(it.isEmpty()) }
   }
 
@@ -243,7 +258,7 @@ class AlarmRingerServiceTest {
     coVerify(exactly = 0) { alarmRepositoryMock.snooze(any()) }
 
     shadowNotificationManager.activeNotifications
-      .filter { it.id == AlarmRingerService.NOTIFICATION_ID_ALARM }
+      .filter { it.id == AlarmRingerService.notificationId(1) }
       .also { assertTrue(it.isEmpty()) }
   }
 

@@ -16,6 +16,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -31,6 +32,10 @@ class AudioFocusManagerTest {
 
   private val audioAttributes = AudioAttributes.Builder()
     .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+    .setUsage(C.USAGE_MEDIA)
+    .build()
+
+  private val alarmAttributes = AudioAttributes.Builder()
     .setUsage(C.USAGE_ALARM)
     .build()
 
@@ -61,7 +66,7 @@ class AudioFocusManagerTest {
       AudioManagerCompat.requestAudioFocus(
         any(),
         withArg { request ->
-          assertEquals(AudioAttributesCompat.USAGE_ALARM, request.audioAttributesCompat.usage)
+          assertEquals(AudioAttributesCompat.USAGE_MEDIA, request.audioAttributesCompat.usage)
         },
       )
     }
@@ -97,6 +102,37 @@ class AudioFocusManagerTest {
     focusManager.requestFocus()
     assertEquals(false, focusManager.hasFocus)
     verify { listenerMock wasNot called }
+  }
+
+  @Test
+  fun requestAudioFocus_forAnAlarmPlaysWithoutFocus() {
+    focusManager.setAudioAttributes(alarmAttributes)
+    for (result in listOf(AudioManager.AUDIOFOCUS_REQUEST_FAILED, AudioManager.AUDIOFOCUS_REQUEST_DELAYED)) {
+      clearMocks(listenerMock)
+      every { AudioManagerCompat.requestAudioFocus(any(), any()) } returns result
+      focusManager.requestFocus()
+      assertTrue(focusManager.hasFocus)
+      verify(exactly = 1) { listenerMock.onAudioFocusGained() }
+      focusManager.abandonFocus()
+    }
+  }
+
+  @Test
+  fun focusLoss_pausesAnAlarmOnlyTemporarily() {
+    every { AudioManagerCompat.requestAudioFocus(any(), any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    focusManager.setAudioAttributes(alarmAttributes)
+    focusManager.requestFocus()
+
+    clearMocks(listenerMock)
+    focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
+    verify { listenerMock wasNot called }
+
+    focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+    focusManager.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+    verifyOrder {
+      listenerMock.onAudioFocusLost(true)
+      listenerMock.onAudioFocusGained()
+    }
   }
 
   @Test
@@ -202,31 +238,26 @@ class AudioFocusManagerTest {
       AudioManagerCompat.requestAudioFocus(
         any(),
         withArg { request ->
-          assertEquals(AudioAttributesCompat.USAGE_ALARM, request.audioAttributesCompat.usage)
+          assertEquals(AudioAttributesCompat.USAGE_MEDIA, request.audioAttributesCompat.usage)
         },
       )
     }
 
-    val newAudioAttributes = AudioAttributes.Builder()
-      .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-      .setUsage(C.USAGE_MEDIA)
-      .build()
-
-    focusManager.setAudioAttributes(newAudioAttributes)
+    focusManager.setAudioAttributes(alarmAttributes)
     assertEquals(true, focusManager.hasFocus)
 
     verify(exactly = 1) {
       AudioManagerCompat.abandonAudioFocusRequest(
         any(),
         withArg { request ->
-          assertEquals(AudioAttributesCompat.USAGE_ALARM, request.audioAttributesCompat.usage)
+          assertEquals(AudioAttributesCompat.USAGE_MEDIA, request.audioAttributesCompat.usage)
         },
       )
 
       AudioManagerCompat.requestAudioFocus(
         any(),
         withArg { request ->
-          assertEquals(AudioAttributesCompat.USAGE_MEDIA, request.audioAttributesCompat.usage)
+          assertEquals(AudioAttributesCompat.USAGE_ALARM, request.audioAttributesCompat.usage)
         },
       )
     }

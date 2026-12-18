@@ -145,7 +145,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
 
   /** The main volume to return to when the ringing alarm ends, or `null` while no alarm rings. */
   private var volumeBeforeAlarm: Float? = null
-  private var alarmRampJob: Job? = null
+  private var alarmVolumeJob: Job? = null
 
   private val wakeLock: PowerManager.WakeLock by lazy {
     requireNotNull(getSystemService<PowerManager>())
@@ -310,20 +310,21 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   private fun startAlarm(intent: Intent) {
     handler.removeCallbacksAndMessages(STOP_CALLBACK_TOKEN)
     prefs.edit { removeStopSchedule() }
-    alarmRampJob?.cancel()
+    alarmVolumeJob?.cancel()
     volumeBeforeAlarm = volumeBeforeAlarm ?: soundPlayerManagerVolumeFlow.value
     setAudioAttributes(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES)
     soundPlayerManager.setVolume(0F)
     playPreset(intent)
-    alarmRampJob = lifecycleScope.launch {
-      rampVolume(intent.getLongExtra(INTENT_EXTRA_RAMP_MILLIS, 0).milliseconds, soundPlayerManager::setVolume)
+    alarmVolumeJob = lifecycleScope.launch {
+      val ramp = intent.getLongExtra(INTENT_EXTRA_RAMP_MILLIS, 0).milliseconds
+      controlAlarmVolume(this@SoundPlaybackService, ramp, soundPlayerManager::setVolume)
     }
   }
 
   private fun stopAlarm() {
     val volume = volumeBeforeAlarm ?: return
     volumeBeforeAlarm = null
-    alarmRampJob?.cancel()
+    alarmVolumeJob?.cancel()
     soundPlayerManager.pause(true)
     setAudioAttributes(SoundPlayerManager.DEFAULT_AUDIO_ATTRIBUTES)
     soundPlayerManager.setVolume(volume)

@@ -3,6 +3,7 @@ package com.nordinary.hush.ui.editor
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
@@ -70,7 +71,6 @@ class EditorViewModel @Inject constructor(
   private var previewJob: Job? = null
   private var findJob: Job? = null
   private var snapJob: Job? = null
-  private var isSaving = false
 
   /**
    * The loops the finder found, best first, and the one the user is on.
@@ -134,6 +134,11 @@ class EditorViewModel @Inject constructor(
    */
   fun holdsRecording(state: State): Boolean =
     args.kind == UserSoundDto.Kind.RECORDING && !isEditing && (state == READING || state is State.Ready)
+
+  /**
+   * Whether the editor saves the sound in [state]. It stays open until then, so that a failed save can be repeated.
+   */
+  fun isSaving(state: State): Boolean = state == SAVING
 
   /**
    * The share of the loop the preview has played, from 0 to 1, or null while no preview plays.
@@ -232,14 +237,13 @@ class EditorViewModel @Inject constructor(
   }
 
   /**
-   * Saves the sound under [name]. A save that has started also finishes when the user leaves the editor.
+   * Saves the sound under [name]. A save that has started also finishes when the app is closed from the recent apps.
    */
   fun save(name: String) {
     val range = rangeFlow.value ?: return
     val scan = scan ?: return
     stopPreview()
-    isSaving = true
-    stateFlow.value = State.Loading(R.string.user_sound_saving)
+    stateFlow.value = SAVING
     viewModelScope.launch {
       withContext(NonCancellable) { store(name, range, scan) }
     }
@@ -274,10 +278,13 @@ class EditorViewModel @Inject constructor(
       stateFlow.value = State.Saved
     } catch (e: Exception) {
       Log.w(LOG_TAG, "store: failed to save the sound", e)
-      isSaving = false
-      if (!viewModelScope.isActive) source.delete()
       stateFlow.value = State.Ready(scan)
-      messagesFlow.tryEmit(R.string.user_sound_save_failed)
+      if (viewModelScope.isActive) {
+        messagesFlow.tryEmit(R.string.user_sound_save_failed)
+      } else {
+        source.delete()
+        Toast.makeText(context, R.string.user_sound_save_failed, Toast.LENGTH_LONG).show()
+      }
     }
   }
 
@@ -327,7 +334,7 @@ class EditorViewModel @Inject constructor(
 
   override fun onCleared() {
     preview.release()
-    if (!isSaving) source.delete()
+    if (!isSaving(stateFlow.value)) source.delete()
   }
 
   private suspend fun load() {
@@ -410,6 +417,7 @@ class EditorViewModel @Inject constructor(
     const val LOG_TAG = "UserSoundEditor"
     const val KEY_RANGE = "range"
     val READING = State.Loading(R.string.user_sound_reading)
+    val SAVING = State.Loading(R.string.user_sound_saving)
     val PREVIEW_LEAD_IN = 3.seconds
     val SEAM_TAIL = 3.seconds
   }

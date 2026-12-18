@@ -69,7 +69,7 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
   internal lateinit var uiController: UiController
 
   private var defaultRingtonePlayer: MediaPlayer? = null
-  private var ringtoneRampJob: Job? = null
+  private var ringtoneVolumeJob: Job? = null
   private var autoDismissJob: Job? = null
 
   private val notificationManager: NotificationManager by lazy { requireNotNull(getSystemService()) }
@@ -171,8 +171,12 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
     val timeFmtFlags = DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_TIME
     val alarmTriggerTime = DateUtils.formatDateTime(this, System.currentTimeMillis(), timeFmtFlags)
 
-    // The system opens the ringer screen only for a new notification, not for the update of one.
-    startForeground(NOTIFICATION_ID_ALARM, buildRingerNotification(alarm, alarmTriggerTime))
+    // The system opens the ringer screen only for a new notification, not for the update of one. The notification of an
+    // alarm that still rings goes away with the new id, and its open screen changes to this alarm.
+    startForeground(notificationId(alarmId), buildRingerNotification(alarm, alarmTriggerTime))
+    uiController.update(alarm.id, alarm.label, alarmTriggerTime)
+    vibrator.cancel()
+    releaseDefaultRingtone()
     alarmRepository.onRing(alarmId)
 
     val preset: Preset? = alarm.preset?.let { soundLibrary.playable(it) } ?: presetRepository.getRandom()
@@ -261,7 +265,6 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
 
     vibrator.cancel()
     playbackServiceController.stopAlarm()
-    audioFocusManager.abandonFocus()
     releaseDefaultRingtone()
 
     uiController.dismiss()
@@ -308,15 +311,18 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
     }
 
     defaultRingtonePlayer = player
-    ringtoneRampJob = lifecycleScope.launch { rampVolume(ramp) { player.setVolume(it, it) } }
+    ringtoneVolumeJob = lifecycleScope.launch {
+      controlAlarmVolume(this@AlarmRingerService, ramp) { player.setVolume(it, it) }
+    }
     audioFocusManager.requestFocus()
     return true
   }
 
   private fun releaseDefaultRingtone() {
-    ringtoneRampJob?.cancel()
+    ringtoneVolumeJob?.cancel()
     defaultRingtonePlayer?.release()
     defaultRingtonePlayer = null
+    audioFocusManager.abandonFocus()
   }
 
   private fun getDefaultAlarmRingtoneUri(): Uri? {
@@ -337,8 +343,7 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
     private const val CHANNEL_ID_PRIMING = "com.nordinary.hush.alarmPriming"
     private const val CHANNEL_ID_MISSED = "com.nordinary.hush.missedAlarms"
 
-    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal const val NOTIFICATION_ID_ALARM = 0x4
+    private const val NOTIFICATION_ID_ALARM_BASE = 0x10000
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal const val NOTIFICATION_ID_MISSED = 0x5
@@ -348,6 +353,9 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
 
     private val DEFAULT_VIBRATION_PATTERN = longArrayOf(500, 500, 500, 500, 500)
     private const val PI_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun notificationId(alarmId: Int): Int = NOTIFICATION_ID_ALARM_BASE + alarmId
 
     fun buildRingIntent(context: Context, alarmId: Int): Intent {
       return Intent(context, AlarmRingerService::class.java)
@@ -370,6 +378,9 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
 
   interface UiController {
     fun buildShowIntent(alarmId: Int, alarmLabel: String?, alarmTriggerTime: String): Intent
+
+    /** Changes the ringer screen to this alarm if it is open. */
+    fun update(alarmId: Int, alarmLabel: String?, alarmTriggerTime: String)
     fun dismiss()
   }
 }

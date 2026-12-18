@@ -482,6 +482,20 @@ class SoundPlaybackServiceTest {
   }
 
   @Test
+  fun controller_startAlarm_ringsQuietlyDuringACall() {
+    val volumes = setUpAlarmTest()
+    val audioManager = service.getSystemService(AudioManager::class.java)
+    audioManager.mode = AudioManager.MODE_IN_CALL
+    controller.startAlarm(alarmPreset, Duration.ZERO)
+    ShadowLooper.idleMainLooper()
+    assertEquals(0.125F, volumes.last())
+
+    audioManager.mode = AudioManager.MODE_NORMAL
+    ShadowLooper.idleMainLooper()
+    assertEquals(1F, volumes.last())
+  }
+
+  @Test
   fun controller_startAlarm_overARingingAlarmKeepsTheVolumeBeforeBoth() {
     val volumes = setUpAlarmTest()
     controller.setVolume(0.3F)

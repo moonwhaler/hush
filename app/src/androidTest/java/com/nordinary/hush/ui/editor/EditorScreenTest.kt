@@ -42,6 +42,8 @@ import com.nordinary.hush.useraudio.LoopRange
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -52,6 +54,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import javax.inject.Inject
@@ -177,6 +180,33 @@ class EditorScreenTest {
 
     composeRule.waitUntil(60_000) { runBlocking { userSounds.entries().first().isNotEmpty() } }
     composeRule.waitUntil(5_000) { !userSoundSource(context, SESSION_ID).exists() }
+  }
+
+  @Test
+  fun backWaitsForTheSave() {
+    hiltRule.inject()
+    val navController = openRecording(seconds = 120)
+    composeRule.onNodeWithText(string(R.string.save)).performClick()
+    awaitText(R.string.user_sound_saving)
+    composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+    composeRule.runOnIdle { assertTrue(navController.currentDestination?.hasRoute<EditorRoute>() == true) }
+    composeRule.waitUntil(60_000) { runBlocking { userSounds.entries().first().isNotEmpty() } }
+  }
+
+  @Test
+  fun aFailedSaveKeepsTheRecording() {
+    val source = userSoundSource(context, SESSION_ID)
+    writeSine(source, 12, 0)
+    val repository = mockk<UserSoundRepository> {
+      coEvery { add(any(), any(), any(), any(), any(), any(), any()) } throws IOException("disk full")
+    }
+    val handle = SavedStateHandle(mapOf("sessionId" to SESSION_ID, "kind" to UserSoundDto.Kind.RECORDING))
+    val viewModel = composeRule.runOnUiThread { EditorViewModel(context, repository, handle) }
+    composeRule.waitUntil(20_000) { viewModel.state.value is EditorViewModel.State.Ready }
+    composeRule.runOnUiThread { viewModel.save("Sine") }
+    composeRule.waitUntil(5_000) { viewModel.state.value is EditorViewModel.State.Ready }
+    coVerify(exactly = 1) { repository.add(any(), any(), any(), any(), any(), any(), any()) }
+    assertTrue(source.exists())
   }
 
   @Test

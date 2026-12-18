@@ -4,7 +4,9 @@ Every release requires Android 12 or later.
 
 ## Unreleased
 
-- The sleep-timer dial has a scale with marks every 10 minutes and the numbers 30, 60, 90 and 120, and a brighter ring. While the ring is dragged, the chosen time stands large in the moon.
+- The player shows the mix's name, its status and the stop and play buttons beside the sleep-timer dial, so the volume and the sounds move up. With large text or on narrow screens the dial sits above them.
+- The player pane on wide screens shows its titles and icons in a readable colour on the night-sky look in dark mode.
+- The sleep-timer dial has a scale with marks every 10 minutes and the numbers 30, 60, 90 and 120, and a brighter ring. Without a timer its top reads 0. While the ring is dragged, the chosen time stands large in the moon.
 - A tap on the ring or its numbers sets the sleep timer to that time.
 - The player shows with a short movement of the handle how the ring is dragged, until a timer is set with the ring for the first time. The hint under the mix's name goes with it.
 - Releases are signed with a release key of their own and install as an update over earlier releases. The certificate has the SHA-256 digest `3f57dff90dd831a2c7a555af40f17863e9e84b507c7ce66a66a0913559df8068`.

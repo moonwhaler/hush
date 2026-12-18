@@ -12,6 +12,7 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -46,6 +47,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -203,6 +205,50 @@ class PlayerSheetTest {
   }
 
   @Test
+  fun dialSitsBesideTheMix() {
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      val name = inScene(hasText(string(R.string.unsaved_preset))).getBoundsInRoot()
+      val play = inScene(hasContentDescription(string(R.string.pause))).getBoundsInRoot()
+      val dial = dial().getBoundsInRoot()
+      assertTrue(name.right <= dial.left)
+      assertTrue(play.right <= dial.left)
+      assertTrue(play.top < dial.bottom)
+    }
+  }
+
+  @Test
+  fun dialStaysInPlaceWhileDragged() {
+    val long = Preset("Rain on the old tin roof behind the mountain cabin", sortedMapOf(WHITE_NOISE to 0.8F))
+    playback.currentPreset.value = long
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet(long.name)
+      val rest = dial().getBoundsInRoot()
+      dial().performTouchInput {
+        down(ringPoint(0))
+        (3..30 step 3).forEach { moveTo(ringPoint(it)) }
+      }
+      hint().assertDoesNotExist()
+      assertEquals(rest, dial().getBoundsInRoot())
+      dial().performTouchInput { up() }
+    }
+  }
+
+  @Test
+  fun playStaysInPlaceWhenTheTimerIsTurnedOff() {
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      dial().performTouchInput { click(ringPoint(30)) }
+      val play = inScene(hasContentDescription(string(R.string.pause)))
+      composeRule.onNodeWithText(string(R.string.sleep_timer_off)).assertExists()
+      val running = play.getBoundsInRoot()
+      composeRule.onNodeWithText(string(R.string.sleep_timer_off)).performClick()
+      composeRule.onNodeWithText(string(R.string.sleep_timer_off)).assertDoesNotExist()
+      assertEquals(running, play.getBoundsInRoot())
+    }
+  }
+
+  @Test
   fun dialAtZeroClearsTheStop() {
     playback.stopAt.value = System.currentTimeMillis() + 30 * 60_000L
     launchHome(HomeTab.SOUNDS).use {
@@ -315,9 +361,8 @@ class PlayerSheetTest {
   fun moonSceneShowsTheMixAndPausesIt() {
     launchHome(HomeTab.SOUNDS).use {
       openSheet()
-      val inScene = hasAnyAncestor(hasTestTag(PLAYER_SCENE_TAG))
-      composeRule.onNode(hasText(string(R.string.unsaved_preset)) and inScene).assertExists()
-      composeRule.onNode(hasContentDescription(string(R.string.pause)) and inScene).performClick()
+      inScene(hasText(string(R.string.unsaved_preset))).assertExists()
+      inScene(hasContentDescription(string(R.string.pause))).performClick()
       verify(timeout = 5000) { controller.pause() }
     }
   }
@@ -376,6 +421,9 @@ class PlayerSheetTest {
     composeRule.onNodeWithText(title).performClick()
     composeRule.onNodeWithTag(PLAYER_SCENE_TAG).assertExists()
   }
+
+  private fun inScene(matcher: SemanticsMatcher) =
+    composeRule.onNode(matcher and hasAnyAncestor(hasTestTag(PLAYER_SCENE_TAG)))
 
   private fun dial() = composeRule.onNodeWithContentDescription(string(R.string.sleep_timer))
 

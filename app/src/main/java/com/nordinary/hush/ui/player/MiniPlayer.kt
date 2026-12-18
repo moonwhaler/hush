@@ -188,6 +188,7 @@ fun PlayerPanel(
     Surface(
       shape = RoundedCornerShape(28.dp),
       color = glassOr(MaterialTheme.colorScheme.surfaceContainerLow),
+      contentColor = MaterialTheme.colorScheme.onSurface,
       modifier = Modifier
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))
         .padding(12.dp)

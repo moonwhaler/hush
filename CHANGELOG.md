@@ -2,7 +2,7 @@
 
 Every release requires Android 12 or later.
 
-## Unreleased
+## [1.6.2](https://github.com/moonwhaler/hush/releases/tag/1.6.2) - 2026-12-18
 
 - A snoozed alarm rings at the end of its snooze after Hush or the phone restarts, or the clock or the time zone changes.
 - A repeating alarm rings on its next day also when another alarm rang over it.

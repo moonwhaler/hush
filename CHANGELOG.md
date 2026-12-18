@@ -2,6 +2,16 @@
 
 Every release requires Android 12 or later.
 
+## Unreleased
+
+- A snoozed alarm rings at the end of its snooze after Hush or the phone restarts, or the clock or the time zone changes.
+- A repeating alarm rings on its next day also when another alarm rang over it.
+- An alarm that is changed or turned off while it rings keeps that change after it is dismissed.
+- The sleep timer and unplugged headphones leave a ringing alarm playing. An alarm rings at full main volume at the end of its volume increase, and the main volume returns to its earlier level afterwards.
+- An alarm without a playable mix plays a generated sound when the phone's alarm tone is missing or can't be played.
+- The alarm screen opens on every ring, also after a snooze, and closes when its alarm ends while the screen is off.
+- Alarms set by other apps with an invalid time or weekday open the alarms tab instead of being saved.
+
 ## [1.6.1](https://github.com/moonwhaler/hush/releases/tag/1.6.1) - 2026-12-18
 
 - The player shows the mix's name, its status and the stop and play buttons beside the sleep-timer dial, so the volume and the sounds move up. With large text or on narrow screens the dial sits above them.

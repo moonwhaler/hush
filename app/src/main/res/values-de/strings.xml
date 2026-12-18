@@ -68,11 +68,8 @@
     <string name="edit_label">Bezeichnung</string>
     <string name="notification_channel_alarm_primary__name">Wecker</string>
     <string name="notification_channel_alarm_primary__description">Benachrichtigungen, wenn ein geplanter Wecker klingelt.</string>
-    <string name="notification_channel_alarm_priming__name">Weckervorbereitung</string>
-    <string name="notification_channel_alarm_priming__description">Benachrichtigungen, während ein geplanter Wecker vorbereitet wird.</string>
     <string name="alarm">Wecker</string>
     <string name="snooze">Schlummern</string>
-    <string name="alarm_ringer_preset_load_error">Der Mix für diesen Wecker konnte nicht geladen werden.</string>
     <string name="alarm_snooze_length">Schlummerdauer</string>
     <string name="alarm_ringer_max_duration">Klingeldauer</string>
     <string name="alarm_ringer_max_duration_summary">Danach verstummt der Wecker</string>

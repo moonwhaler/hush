@@ -79,6 +79,13 @@ class AlarmTest {
         expectedTriggerTimeMillis = baseTimeMillis + TimeUnit.DAYS.toMillis(5) +
           TimeUnit.MINUTES.toMillis(600),
       ),
+      // a schedule without a valid weekday
+      TestCase(
+        alarm = alarm(600, 1 shl 7),
+        currentTimeMillis = baseTimeMillis + TimeUnit.MINUTES.toMillis(1200),
+        expectedTriggerTimeMillis = baseTimeMillis + TimeUnit.DAYS.toMillis(1) +
+          TimeUnit.MINUTES.toMillis(600),
+      ),
     )
 
     testCases.forEachIndexed { index, testCase ->

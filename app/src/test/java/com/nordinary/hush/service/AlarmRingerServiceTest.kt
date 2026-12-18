@@ -138,8 +138,7 @@ class AlarmRingerServiceTest {
 
       serviceController.startCommand(0, 0)
       verify(exactly = 1) {
-        playbackServiceControllerMock.setAudioUsage(SoundPlaybackService.Controller.AUDIO_USAGE_ALARM)
-        playbackServiceControllerMock.playPreset(
+        playbackServiceControllerMock.startAlarm(
           withArg { preset: Preset ->
             when (testCase.expectedPresetType) {
               presetTypeRandom -> assertEquals(testCase.getRandomPreset, preset)
@@ -147,18 +146,31 @@ class AlarmRingerServiceTest {
               else -> throw UnsupportedOperationException()
             }
           },
+          1.minutes,
         )
       }
+
+      coVerify(exactly = 1) { alarmRepositoryMock.onRing(testCase.alarm.id) }
 
       assertEquals(testCase.expectVibrate, shadowOf(vibrator).isVibrating)
       val notifications = shadowNotificationManager.activeNotifications
         .filter { it.id == AlarmRingerService.NOTIFICATION_ID_ALARM }
       assertEquals(1, notifications.size)
       assertTrue(notifications.firstOrNull()?.isOngoing ?: false)
+    }
+  }
 
-      // assert master volume fade
-      advanceUntilIdle()
-      verify(atLeast = 20) { playbackServiceControllerMock.setVolume(any()) }
+  @Test
+  fun ringer_withoutPresetAndRingtone_playsAGeneratedSound() = runTest {
+    coEvery { presetRepositoryMock.getRandom() } returns null
+    coEvery { alarmRepositoryMock.get(1) } returns buildAlarm(null, true)
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    Robolectric.buildService(AlarmRingerService::class.java, AlarmRingerService.buildRingIntent(context, 1))
+      .create()
+      .startCommand(0, 0)
+
+    verify(exactly = 1) {
+      playbackServiceControllerMock.startAlarm(match { it.soundStates.keys == setOf("noise.white") }, 1.minutes)
     }
   }
 
@@ -180,8 +192,7 @@ class AlarmRingerServiceTest {
     for (i in advanceTimeBy.indices) {
       this.advanceTimeBy(advanceTimeBy[i].inWholeMilliseconds)
       verify(exactly = if (expectDismissed[i]) 1 else 0) {
-        playbackServiceControllerMock.pause(any())
-        playbackServiceControllerMock.setAudioUsage(SoundPlaybackService.Controller.AUDIO_USAGE_MEDIA)
+        playbackServiceControllerMock.stopAlarm()
         uiControllerMock.dismiss()
       }
 
@@ -205,10 +216,9 @@ class AlarmRingerServiceTest {
 
     serviceController.startCommand(0, 0)
     coVerify(exactly = 1, timeout = 5000) {
-      playbackServiceControllerMock.pause(any())
-      playbackServiceControllerMock.setAudioUsage(SoundPlaybackService.Controller.AUDIO_USAGE_MEDIA)
+      playbackServiceControllerMock.stopAlarm()
       uiControllerMock.dismiss()
-      alarmRepositoryMock.reportTrigger(1, true)
+      alarmRepositoryMock.snooze(1)
     }
 
     shadowNotificationManager.activeNotifications
@@ -227,11 +237,10 @@ class AlarmRingerServiceTest {
 
     serviceController.startCommand(0, 0)
     coVerify(exactly = 1, timeout = 5000) {
-      playbackServiceControllerMock.pause(any())
-      playbackServiceControllerMock.setAudioUsage(SoundPlaybackService.Controller.AUDIO_USAGE_MEDIA)
+      playbackServiceControllerMock.stopAlarm()
       uiControllerMock.dismiss()
-      alarmRepositoryMock.reportTrigger(1, false)
     }
+    coVerify(exactly = 0) { alarmRepositoryMock.snooze(any()) }
 
     shadowNotificationManager.activeNotifications
       .filter { it.id == AlarmRingerService.NOTIFICATION_ID_ALARM }

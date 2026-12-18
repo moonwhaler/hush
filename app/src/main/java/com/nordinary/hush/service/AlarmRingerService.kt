@@ -39,13 +39,11 @@ import com.nordinary.hush.repository.PresetRepository
 import com.nordinary.hush.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.lastOrNull
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import javax.inject.Inject
-import kotlin.math.min
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -71,7 +69,7 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
   internal lateinit var uiController: UiController
 
   private var defaultRingtonePlayer: MediaPlayer? = null
-  private var volumeFadeJob: Job? = null
+  private var ringtoneRampJob: Job? = null
   private var autoDismissJob: Job? = null
 
   private val notificationManager: NotificationManager by lazy { requireNotNull(getSystemService()) }
@@ -102,12 +100,7 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
       descriptionResId = R.string.notification_channel_alarm_primary__description,
     )
 
-    createNotificationChannel(
-      channelId = CHANNEL_ID_PRIMING,
-      importance = NotificationManager.IMPORTANCE_LOW,
-      nameResId = R.string.notification_channel_alarm_priming__name,
-      descriptionResId = R.string.notification_channel_alarm_priming__description,
-    )
+    notificationManager.deleteNotificationChannel(CHANNEL_ID_PRIMING)
 
     createNotificationChannel(
       channelId = CHANNEL_ID_MISSED,
@@ -178,53 +171,28 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
     val timeFmtFlags = DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_TIME
     val alarmTriggerTime = DateUtils.formatDateTime(this, System.currentTimeMillis(), timeFmtFlags)
 
-    // since loading the preset may take some time, show a notification.
-    startForeground(NOTIFICATION_ID_ALARM, buildLoadingNotification(alarmTriggerTime))
+    // The system opens the ringer screen only for a new notification, not for the update of one.
+    startForeground(NOTIFICATION_ID_ALARM, buildRingerNotification(alarm, alarmTriggerTime))
+    alarmRepository.onRing(alarmId)
 
     val preset: Preset? = alarm.preset?.let { soundLibrary.playable(it) } ?: presetRepository.getRandom()
 
-    val fadeDurationMillis = min(
-      settingsRepository.getAlarmVolumeRampDuration().inWholeMilliseconds,
-      (settingsRepository.getAlarmRingerMaxDuration() - 1.minutes).inWholeMilliseconds,
+    val ramp = minOf(
+      settingsRepository.getAlarmVolumeRampDuration(),
+      settingsRepository.getAlarmRingerMaxDuration() - 1.minutes,
     )
 
     if (preset != null) {
       Log.d(LOG_TAG, "startRinger: starting preset: $preset")
-      playbackServiceController.setAudioUsage(SoundPlaybackService.Controller.AUDIO_USAGE_ALARM)
-      if (fadeDurationMillis > 0) playbackServiceController.setVolume(0F)
-      playbackServiceController.playPreset(preset)
+      playbackServiceController.startAlarm(preset, ramp)
     } else {
       Log.d(LOG_TAG, "startRinger: starting default ringtone")
-      playDefaultRingtone(if (fadeDurationMillis > 0) 0.2f else 1f)
-      buildPresetLoadFailedNotification(alarmTriggerTime)
-        .also { notificationManager.notify(NOTIFICATION_ID_ALARM, it) }
-    }
-
-    volumeFadeJob?.cancelAndJoin()
-    volumeFadeJob = if (fadeDurationMillis > 0) {
-      lifecycleScope.launch {
-        val startTime = System.currentTimeMillis()
-        while (isActive) {
-          val v = min(1F, (System.currentTimeMillis() - startTime).toFloat() / fadeDurationMillis)
-          playbackServiceController.setVolume(v)
-          defaultRingtonePlayer?.setVolume(v, v)
-          if (v == 1F) {
-            break
-          }
-
-          delay(250)
-        }
-      }
-    } else {
-      null
+      if (!playDefaultRingtone(ramp)) playbackServiceController.startAlarm(FALLBACK_PRESET, ramp)
     }
 
     if (alarm.vibrate) {
       startVibrating()
     }
-
-    buildRingerNotification(alarm, alarmTriggerTime)
-      .also { notificationManager.notify(NOTIFICATION_ID_ALARM, it) }
 
     autoDismissJob?.cancel()
     autoDismissJob = lifecycleScope.launch {
@@ -235,17 +203,6 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
 
       dismiss(alarm.id, isSnoozed = false)
     }
-  }
-
-  private fun buildLoadingNotification(contentText: String): Notification {
-    return NotificationCompat.Builder(this, CHANNEL_ID_PRIMING)
-      .setSmallIcon(R.drawable.round_alarm_24)
-      .setContentTitle(getString(R.string.alarm))
-      .setContentText(contentText)
-      .setProgress(0, 0, true)
-      .setOngoing(true)
-      .setShowWhen(false)
-      .build()
   }
 
   private fun startVibrating() {
@@ -298,28 +255,14 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
     return PendingIntent.getService(this, requestCode, intent, PI_FLAGS)
   }
 
-  private fun buildPresetLoadFailedNotification(alarmTriggerTime: String): Notification {
-    return NotificationCompat.Builder(this, CHANNEL_ID_PRIMING)
-      .setSmallIcon(R.drawable.round_alarm_24)
-      .setContentTitle(getString(R.string.alarm))
-      .setContentText(getString(R.string.alarm_ringer_preset_load_error))
-      .setSubText(alarmTriggerTime)
-      .setShowWhen(true)
-      .setAutoCancel(true)
-      .build()
-  }
-
   private suspend fun dismiss(alarmId: Int, isSnoozed: Boolean) {
-    Log.d(LOG_TAG, "dismiss: reporting alarm trigger")
-    alarmRepository.reportTrigger(alarmId, isSnoozed)
+    Log.d(LOG_TAG, "dismiss: alarm [id=$alarmId], snoozed=$isSnoozed")
+    if (isSnoozed) alarmRepository.snooze(alarmId)
 
     vibrator.cancel()
-    volumeFadeJob?.cancelAndJoin()
-    playbackServiceController.pause(true)
-    playbackServiceController.setAudioUsage(SoundPlaybackService.Controller.AUDIO_USAGE_MEDIA)
-    playbackServiceController.setVolume(1F)
+    playbackServiceController.stopAlarm()
     audioFocusManager.abandonFocus()
-    defaultRingtonePlayer?.release()
+    releaseDefaultRingtone()
 
     uiController.dismiss()
     stopService()
@@ -341,23 +284,39 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
     stopSelf()
   }
 
-  private fun playDefaultRingtone(initialVolume: Float) {
-    defaultRingtonePlayer?.release()
-    val ringtoneUri = getDefaultAlarmRingtoneUri() ?: return
-    defaultRingtonePlayer = MediaPlayer().apply {
-      isLooping = true
-      setDataSource(this@AlarmRingerService, ringtoneUri)
-      setAudioAttributes(
+  /**
+   * @return `false` if the device has no default ringtone or its file can't be played.
+   */
+  private fun playDefaultRingtone(ramp: Duration): Boolean {
+    releaseDefaultRingtone()
+    val ringtoneUri = getDefaultAlarmRingtoneUri() ?: return false
+    val player = MediaPlayer()
+    try {
+      player.isLooping = true
+      player.setDataSource(this, ringtoneUri)
+      player.setAudioAttributes(
         AudioAttributes.Builder()
           .setUsage(AudioAttributes.USAGE_ALARM)
           .setLegacyStreamType(AudioManager.STREAM_ALARM)
           .build(),
       )
-      setVolume(initialVolume, initialVolume)
-      prepare()
+      player.prepare()
+    } catch (e: Exception) {
+      Log.w(LOG_TAG, "playDefaultRingtone: can't play $ringtoneUri", e)
+      player.release()
+      return false
     }
 
+    defaultRingtonePlayer = player
+    ringtoneRampJob = lifecycleScope.launch { rampVolume(ramp) { player.setVolume(it, it) } }
     audioFocusManager.requestFocus()
+    return true
+  }
+
+  private fun releaseDefaultRingtone() {
+    ringtoneRampJob?.cancel()
+    defaultRingtonePlayer?.release()
+    defaultRingtonePlayer = null
   }
 
   private fun getDefaultAlarmRingtoneUri(): Uri? {
@@ -373,6 +332,8 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
     private const val EXTRA_ALARM_ID = "alarmId"
 
     private const val CHANNEL_ID_RINGER = "com.nordinary.hush.alarms"
+
+    /** A channel of Hush 1.6.1 and earlier. */
     private const val CHANNEL_ID_PRIMING = "com.nordinary.hush.alarmPriming"
     private const val CHANNEL_ID_MISSED = "com.nordinary.hush.missedAlarms"
 
@@ -381,6 +342,9 @@ class AlarmRingerService : LifecycleService(), AudioFocusManager.Listener {
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal const val NOTIFICATION_ID_MISSED = 0x5
+
+    /** A generated sound, which plays without any file. */
+    private val FALLBACK_PRESET = Preset("", sortedMapOf("noise.white" to 1F))
 
     private val DEFAULT_VIBRATION_PATTERN = longArrayOf(500, 500, 500, 500, 500)
     private const val PI_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

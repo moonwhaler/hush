@@ -49,15 +49,15 @@ class AlarmDaoTest {
   }
 
   @Test
-  fun saveThenListEnabled() = runTest {
+  fun saveThenListScheduled() = runTest {
     val alarm1 = buildAlarm(id = 1, minuteOfDay = 120, weeklySchedule = 0, isEnabled = false)
     val alarm2 = buildAlarm(id = 2, minuteOfDay = 240, weeklySchedule = 1, isEnabled = true)
+    val alarm3 = alarm1.copy(id = 3, minuteOfDay = 360, snoozedUntilMillis = 1000)
     alarmDao.save(alarm1)
     alarmDao.save(alarm2)
+    alarmDao.save(alarm3)
 
-    val enabled = alarmDao.listEnabled()
-    assertEquals(1, enabled.size)
-    assertEquals(alarm2, enabled.firstOrNull())
+    assertEquals(listOf(alarm2, alarm3), alarmDao.listScheduled())
   }
 
   @Test

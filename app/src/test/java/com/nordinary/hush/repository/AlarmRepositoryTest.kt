@@ -11,8 +11,6 @@ import com.nordinary.hush.data.AppDatabase
 import com.nordinary.hush.data.models.AlarmDto
 import com.nordinary.hush.models.Alarm
 import com.nordinary.hush.models.Preset
-import com.nordinary.hush.models.toRoomDto
-import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -169,91 +167,76 @@ class AlarmRepositoryTest {
   }
 
   @Test
-  fun reportTrigger() = runTest {
-    data class TestCase(
-      val alarm: Alarm,
-      val isSnoozed: Boolean,
-      val expectDisabled: Boolean,
-      val expectSnooze: Boolean = false,
-      val expectTriggerAtMs: Long? = null,
-    )
+  fun onRing_turnsOffAnAlarmWithoutWeekdays() = runTest {
+    storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 120))
+    repository.rescheduleAll()
+    repository.onRing(1)
+    assertFalse(storedAlarm.isEnabled)
+    assertNull(shadowAlarmManager.peekNextScheduledAlarm())
+  }
 
-    val snoozeLength = 10.minutes
-    val nextSixAm = Calendar.getInstance()
-      .apply {
-        if (get(Calendar.HOUR_OF_DAY) * 60 + get(Calendar.MINUTE) >= 360) {
-          add(Calendar.DAY_OF_MONTH, 1)
-        }
+  @Test
+  fun onRing_schedulesTheNextDayOfAWeeklyAlarm() = runTest {
+    storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 360, weeklySchedule = 0b1111111, snoozedUntilMillis = 1))
+    val before = buildAlarm(id = 1, minuteOfDay = 360, weeklySchedule = 0b1111111).getTriggerTimeMillis()
+    repository.onRing(1)
+    assertTrue(storedAlarm.isEnabled)
+    assertNull(storedAlarm.snoozedUntilMillis)
+    assertEquals(before, shadowAlarmManager.peekNextScheduledAlarm()?.triggerAtMs)
+  }
 
-        set(Calendar.HOUR_OF_DAY, 6)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-      }
-      .timeInMillis
+  @Test
+  fun onRing_leavesAnAlarmOffThatWasTurnedOff() = runTest {
+    storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 360, isEnabled = false, weeklySchedule = 0b1111111))
+    repository.onRing(1)
+    assertNull(shadowAlarmManager.peekNextScheduledAlarm())
+  }
 
-    val testCases = listOf(
-      TestCase(
-        alarm = buildAlarm(id = 1, minuteOfDay = 120, isEnabled = true, weeklySchedule = 0),
-        isSnoozed = false,
-        expectDisabled = true,
-      ),
-      TestCase(
-        alarm = buildAlarm(id = 2, minuteOfDay = 240, isEnabled = true, weeklySchedule = 0),
-        isSnoozed = true,
-        expectDisabled = true,
-        expectSnooze = true,
-      ),
-      TestCase(
-        alarm = buildAlarm(id = 3, minuteOfDay = 360, isEnabled = true, weeklySchedule = 0b1111111),
-        isSnoozed = false,
-        expectDisabled = false,
-        expectTriggerAtMs = nextSixAm,
-      ),
-      TestCase(
-        alarm = buildAlarm(id = 4, minuteOfDay = 480, isEnabled = true, weeklySchedule = 0b1111111),
-        isSnoozed = true,
-        expectDisabled = false,
-        expectSnooze = true,
-      ),
-    )
-
-    every { settingsRepositoryMock.getAlarmSnoozeDuration() } returns snoozeLength
-
-    testCases.forEachIndexed { index, testCase ->
-      clearMocks(alarmDaoMock)
-
-      coEvery { alarmDaoMock.getById(testCase.alarm.id) } returns testCase.alarm.toRoomDto()
+  @Test
+  fun snooze_outlastsRescheduling() = runTest {
+    every { settingsRepositoryMock.getAlarmSnoozeDuration() } returns 10.minutes
+    for (weeklySchedule in listOf(0, 0b1111111)) {
+      storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 360, weeklySchedule = weeklySchedule))
+      repository.onRing(1)
       val before = System.currentTimeMillis()
-      repository.reportTrigger(testCase.alarm.id, testCase.isSnoozed)
-      val after = System.currentTimeMillis()
+      repository.snooze(1)
+      val snoozedUntil = requireNotNull(storedAlarm.snoozedUntilMillis)
+      assertTrue(snoozedUntil - before in 10.minutes.inWholeMilliseconds..11.minutes.inWholeMilliseconds)
 
-      coVerify(exactly = if (testCase.expectDisabled) 1 else 0, timeout = 5000L) {
-        alarmDaoMock.save(
-          withArg { actual ->
-            assertEquals(testCase.alarm.id, actual.id)
-            assertFalse(actual.isEnabled)
-          },
-        )
-      }
+      repository.cancelAll()
+      repository.rescheduleAll()
+      assertEquals(snoozedUntil, shadowAlarmManager.scheduledAlarms.single().triggerAtMs)
 
-      val nextAlarm = shadowAlarmManager.peekNextScheduledAlarm()
-      when {
-        testCase.expectSnooze -> {
-          val snoozeMs = snoozeLength.inWholeMilliseconds
-          val triggerAtMs = requireNotNull(nextAlarm) { "Testcase #$index failed" }.triggerAtMs
-          assertTrue("Testcase #$index failed", triggerAtMs in (before + snoozeMs)..(after + snoozeMs))
-        }
-
-        testCase.expectTriggerAtMs != null -> {
-          assertEquals("Testcase #$index failed", testCase.expectTriggerAtMs, nextAlarm?.triggerAtMs)
-        }
-
-        else -> assertNull("Testcase #$index failed", nextAlarm)
-      }
-
-      nextAlarm?.also { shadowAlarmManager.fireAlarm(it) }
+      repository.onRing(1)
+      assertNull(storedAlarm.snoozedUntilMillis)
+      assertNotEquals(snoozedUntil, shadowAlarmManager.peekNextScheduledAlarm()?.triggerAtMs)
     }
+  }
+
+  @Test
+  fun rescheduleAll_skipsASnoozeInThePast() = runTest {
+    storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 360, isEnabled = false, snoozedUntilMillis = 1))
+    repository.rescheduleAll()
+    assertNull(shadowAlarmManager.peekNextScheduledAlarm())
+  }
+
+  @Test
+  fun save_endsTheSnoozeOnlyWithANewTimeOrSwitch() = runTest {
+    val snoozedUntil = System.currentTimeMillis() + 10.minutes.inWholeMilliseconds
+    val snoozed =
+      buildAlarmDto(id = 1, minuteOfDay = 360, weeklySchedule = 0b1111111, snoozedUntilMillis = snoozedUntil)
+    val alarm = buildAlarm(id = 1, minuteOfDay = 360, weeklySchedule = 0b1111111)
+
+    storeAlarm(snoozed)
+    repository.save(alarm.copy(label = "label"))
+    assertEquals(snoozedUntil, shadowAlarmManager.peekNextScheduledAlarm()?.triggerAtMs)
+
+    repository.save(alarm.copy(isEnabled = false))
+    assertNull(shadowAlarmManager.peekNextScheduledAlarm())
+
+    storeAlarm(snoozed)
+    repository.save(alarm.copy(minuteOfDay = 420))
+    assertNull(storedAlarm.snoozedUntilMillis)
   }
 
   @Test
@@ -264,7 +247,7 @@ class AlarmRepositoryTest {
       buildAlarmDto(id = 3, minuteOfDay = 360, isEnabled = true),
     )
 
-    coEvery { alarmDaoMock.listEnabled() } returns alarms
+    coEvery { alarmDaoMock.listScheduled() } returns alarms
     repository.rescheduleAll()
     assertEquals(alarms.size, shadowAlarmManager.scheduledAlarms.size)
 
@@ -283,6 +266,24 @@ class AlarmRepositoryTest {
     assertEquals(0, shadowAlarmManager.scheduledAlarms.size)
     alarms.forEach { alarm ->
       coVerify(exactly = 1, timeout = 5000L) { alarmDaoMock.save(alarm.copy(isEnabled = false)) }
+    }
+  }
+
+  private lateinit var storedAlarm: AlarmDto
+
+  /**
+   * Makes the DAO mock hold [alarm] as its only row.
+   */
+  private fun storeAlarm(alarm: AlarmDto) {
+    storedAlarm = alarm
+    val intent = mockk<PendingIntent>(relaxed = true)
+    every { pendingIntentBuilderMock.buildTriggerIntent(any()) } returns intent
+    coEvery { alarmDaoMock.getById(alarm.id) } answers { storedAlarm }
+    coEvery { alarmDaoMock.list() } answers { listOf(storedAlarm) }
+    coEvery { alarmDaoMock.listScheduled() } answers { listOf(storedAlarm) }
+    coEvery { alarmDaoMock.save(any()) } answers {
+      storedAlarm = firstArg()
+      storedAlarm.id.toLong()
     }
   }
 
@@ -310,6 +311,7 @@ class AlarmRepositoryTest {
     isEnabled: Boolean = true,
     weeklySchedule: Int = 0,
     presetId: String? = null,
+    snoozedUntilMillis: Long? = null,
   ): AlarmDto {
     return AlarmDto(
       id = id,
@@ -319,6 +321,7 @@ class AlarmRepositoryTest {
       weeklySchedule = weeklySchedule,
       vibrate = true,
       presetId = presetId,
+      snoozedUntilMillis = snoozedUntilMillis,
     )
   }
 }

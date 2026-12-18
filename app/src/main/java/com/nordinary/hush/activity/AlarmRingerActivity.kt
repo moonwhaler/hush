@@ -46,6 +46,12 @@ class AlarmRingerActivity : ComponentActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     alarmIntent = intent
+    ContextCompat.registerReceiver(
+      this,
+      dismissBroadcastReceiver,
+      IntentFilter(ACTION_DISMISS),
+      ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
     showWhenLocked()
     onBackPressedDispatcher.addCallback(this) { } // the ringer closes only through snooze or dismiss
     setContent {
@@ -63,19 +69,9 @@ class AlarmRingerActivity : ComponentActivity() {
     }
   }
 
-  override fun onStart() {
-    super.onStart()
-    ContextCompat.registerReceiver(
-      this,
-      dismissBroadcastReceiver,
-      IntentFilter(ACTION_DISMISS),
-      ContextCompat.RECEIVER_NOT_EXPORTED,
-    )
-  }
-
-  override fun onStop() {
+  override fun onDestroy() {
     unregisterReceiver(dismissBroadcastReceiver)
-    super.onStop()
+    super.onDestroy()
   }
 
   override fun onNewIntent(intent: Intent) {

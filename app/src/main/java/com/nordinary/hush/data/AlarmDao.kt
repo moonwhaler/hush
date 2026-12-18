@@ -19,8 +19,11 @@ abstract class AlarmDao {
   @Query("SELECT * FROM alarm WHERE id = :alarmId")
   abstract suspend fun getById(alarmId: Int): AlarmDto?
 
-  @Query("SELECT * FROM alarm WHERE isEnabled = 1 ORDER BY minuteOfDay ASC")
-  abstract suspend fun listEnabled(): List<AlarmDto>
+  /**
+   * @return the alarms that still have to ring: the enabled and the snoozed ones.
+   */
+  @Query("SELECT * FROM alarm WHERE isEnabled = 1 OR snoozedUntilMillis IS NOT NULL ORDER BY minuteOfDay ASC")
+  abstract suspend fun listScheduled(): List<AlarmDto>
 
   @Query("SELECT * FROM alarm ORDER BY minuteOfDay ASC")
   abstract suspend fun list(): List<AlarmDto>

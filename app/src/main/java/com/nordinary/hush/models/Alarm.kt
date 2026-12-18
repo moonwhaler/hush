@@ -23,18 +23,10 @@ data class Alarm(
 
     val currentMinuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
     val currentDay = calendar.get(Calendar.DAY_OF_WEEK)
-    val daysToAdd = if (weeklySchedule == 0) {
-      if (minuteOfDay > currentMinuteOfDay) 0 else 1
-    } else if ((weeklySchedule shr currentDay - 1) and 1 == 1 && minuteOfDay > currentMinuteOfDay) {
-      0
-    } else {
-      var toAdd = 1
-      while (true) {
-        if ((weeklySchedule shr ((currentDay + toAdd - 1) % 7)) and 1 == 1) break
-        toAdd++
-      }
-      toAdd
-    }
+    val firstDay = if (minuteOfDay > currentMinuteOfDay) 0 else 1
+    val daysToAdd = (firstDay..firstDay + 6).firstOrNull { days ->
+      (weeklySchedule shr ((currentDay + days - 1) % 7)) and 1 == 1
+    } ?: firstDay
 
     calendar.add(Calendar.DAY_OF_MONTH, daysToAdd)
     calendar.set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)

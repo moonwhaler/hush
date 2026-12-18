@@ -20,6 +20,7 @@ import androidx.core.content.getSystemService
 import androidx.core.os.postDelayed
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.AudioAttributes
 import com.nordinary.hush.activity.MainActivity
 import com.nordinary.hush.engine.AudioFocusManager
 import com.nordinary.hush.engine.MixerSoundPlayer
@@ -42,6 +43,7 @@ import com.nordinary.hush.repository.PresetRepository
 import com.nordinary.hush.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +56,8 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.max
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
 @AndroidEntryPoint
@@ -138,6 +142,10 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     )
   }
 
+  /** The main volume to return to when the ringing alarm ends, or `null` while no alarm rings. */
+  private var volumeBeforeAlarm: Float? = null
+  private var alarmRampJob: Job? = null
+
   private val wakeLock: PowerManager.WakeLock by lazy {
     requireNotNull(getSystemService<PowerManager>())
       .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hush:PlaybackService")
@@ -156,6 +164,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   private val becomingNoisyReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
       if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+        if (volumeBeforeAlarm != null) return // a ringing alarm moves to the speaker
         Log.d(LOG_TAG, "onReceive: becoming noisy, immediately pausing playback")
         soundPlayerManager.pause(true)
       }
@@ -266,21 +275,9 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
         scheduleStop(atMillis)
       }
 
-      ACTION_SET_AUDIO_USAGE -> when (intent.getStringExtra(INTENT_EXTRA_AUDIO_USAGE)) {
-        AUDIO_USAGE_MEDIA -> {
-          soundPlayerManager.setAudioAttributes(SoundPlayerManager.DEFAULT_AUDIO_ATTRIBUTES)
-          mediaSession.setAudioAttributes(SoundPlayerManager.DEFAULT_AUDIO_ATTRIBUTES)
-        }
+      ACTION_START_ALARM -> startAlarm(intent)
 
-        AUDIO_USAGE_ALARM -> {
-          soundPlayerManager.setAudioAttributes(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES)
-          mediaSession.setAudioAttributes(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES)
-        }
-
-        else -> throw IllegalArgumentException(
-          "intent extra '${INTENT_EXTRA_AUDIO_USAGE}' must be be one of '${AUDIO_USAGE_ALARM}' or '${AUDIO_USAGE_MEDIA}'",
-        )
-      }
+      ACTION_STOP_ALARM -> stopAlarm()
 
       ACTION_SKIP_PRESET -> {
         val skipDir = intent.getIntExtra(INTENT_EXTRA_PRESET_SKIP_DIRECTION, 0)
@@ -304,6 +301,36 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     }
 
     return super.onStartCommand(intent, flags, startId)
+  }
+
+  /**
+   * Plays a preset as an alarm: at a volume of its own and without the sleep timer of the mix before it.
+   */
+  private fun startAlarm(intent: Intent) {
+    handler.removeCallbacksAndMessages(STOP_CALLBACK_TOKEN)
+    prefs.edit { removeStopSchedule() }
+    alarmRampJob?.cancel()
+    volumeBeforeAlarm = volumeBeforeAlarm ?: soundPlayerManagerVolumeFlow.value
+    setAudioAttributes(SoundPlayerManager.ALARM_AUDIO_ATTRIBUTES)
+    soundPlayerManager.setVolume(0F)
+    playPreset(intent)
+    alarmRampJob = lifecycleScope.launch {
+      rampVolume(intent.getLongExtra(INTENT_EXTRA_RAMP_MILLIS, 0).milliseconds, soundPlayerManager::setVolume)
+    }
+  }
+
+  private fun stopAlarm() {
+    val volume = volumeBeforeAlarm ?: return
+    volumeBeforeAlarm = null
+    alarmRampJob?.cancel()
+    soundPlayerManager.pause(true)
+    setAudioAttributes(SoundPlayerManager.DEFAULT_AUDIO_ATTRIBUTES)
+    soundPlayerManager.setVolume(volume)
+  }
+
+  private fun setAudioAttributes(attributes: AudioAttributes) {
+    soundPlayerManager.setAudioAttributes(attributes)
+    mediaSession.setAudioAttributes(attributes)
   }
 
   private fun scheduleStop(atMillis: Long) {
@@ -446,7 +473,8 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private const val ACTION_PLAY_PRESET_UNLESS_PLAYING = "playPresetUnlessPlaying"
     private const val ACTION_SCHEDULE_STOP = "scheduleStop"
     private const val ACTION_CLEAR_STOP_SCHEDULE = "clearStopSchedule"
-    private const val ACTION_SET_AUDIO_USAGE = "setAudioUsage"
+    private const val ACTION_START_ALARM = "startAlarm"
+    private const val ACTION_STOP_ALARM = "stopAlarm"
     private const val ACTION_SKIP_PRESET = "skipPreset"
     private const val ACTION_SET_VOLUME = "setVolume"
     private const val ACTION_SET_SOUND_VOLUME = "setSoundVolume"
@@ -457,7 +485,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private const val INTENT_EXTRA_SOUND_ID = "soundId"
     private const val INTENT_EXTRA_PRESET = "preset"
     private const val INTENT_EXTRA_SCHEDULED_STOP_AT_MILLIS = "scheduledStopAtMillis"
-    private const val INTENT_EXTRA_AUDIO_USAGE = "audioUsage"
+    private const val INTENT_EXTRA_RAMP_MILLIS = "rampMillis"
     private const val INTENT_EXTRA_PRESET_SKIP_DIRECTION = "presetSkipDirection"
     private const val INTENT_EXTRA_VOLUME = "volume"
     private const val INTENT_EXTRA_MUTED = "muted"
@@ -467,9 +495,6 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
 
     private const val PRESET_SKIP_DIRECTION_NEXT = 1
     private const val PRESET_SKIP_DIRECTION_PREV = -1
-
-    private const val AUDIO_USAGE_MEDIA = "media"
-    private const val AUDIO_USAGE_ALARM = "alarm"
 
     /**
      * Returns a [PendingIntent] that sends [ACTION_RESUME] command to the [SoundPlaybackService].
@@ -662,7 +687,23 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      */
     fun playPresetUnlessPlaying(preset: Preset) = sendPreset(preset, ACTION_PLAY_PRESET_UNLESS_PLAYING)
 
-    private fun sendPreset(preset: Preset, presetAction: String) {
+    /**
+     * Sends the start command to the service with [ACTION_START_ALARM]. The [preset] plays like in [playPreset], with
+     * the main volume rising to its maximum over [ramp], until [stopAlarm].
+     */
+    fun startAlarm(preset: Preset, ramp: Duration) = sendPreset(preset, ACTION_START_ALARM) {
+      putExtra(INTENT_EXTRA_RAMP_MILLIS, ramp.inWholeMilliseconds)
+    }
+
+    /**
+     * Sends the start command to the service with [ACTION_STOP_ALARM]. A ringing alarm pauses, and the main volume
+     * returns to its level before the alarm.
+     */
+    fun stopAlarm() {
+      commandSoundPlaybackService(false) { action = ACTION_STOP_ALARM }
+    }
+
+    private fun sendPreset(preset: Preset, presetAction: String, putExtras: Intent.() -> Unit = {}) {
       val playable = soundLibrary.mayPlay(preset)
       if (playable == null) {
         Log.w(LOG_TAG, "sendPreset: preset ${preset.id} has no playable sounds")
@@ -672,6 +713,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       commandSoundPlaybackService(true) {
         action = presetAction
         putExtra(INTENT_EXTRA_PRESET, playable)
+        putExtras()
       }
     }
 
@@ -722,18 +764,6 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      */
     fun getStopScheduleMillis(): Flow<Long?> = prefs.keyFlow(PREF_SCHEDULED_STOP_MILLIS).map {
       prefs.getLong(PREF_SCHEDULED_STOP_MILLIS, 0).takeIf { it > System.currentTimeMillis() }
-    }
-
-    /**
-     * Sends the start command to the service with [ACTION_SET_AUDIO_USAGE].
-     *
-     * @param usage must be one of [AUDIO_USAGE_MEDIA] or [AUDIO_USAGE_ALARM].
-     */
-    fun setAudioUsage(usage: String) {
-      commandSoundPlaybackService(false) {
-        action = ACTION_SET_AUDIO_USAGE
-        putExtra(INTENT_EXTRA_AUDIO_USAGE, usage)
-      }
     }
 
     /**
@@ -841,11 +871,6 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       } else {
         context.startService(intent)
       }
-    }
-
-    companion object {
-      internal const val AUDIO_USAGE_MEDIA = SoundPlaybackService.AUDIO_USAGE_MEDIA
-      internal const val AUDIO_USAGE_ALARM = SoundPlaybackService.AUDIO_USAGE_ALARM
     }
   }
 }

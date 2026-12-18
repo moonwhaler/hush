@@ -11,6 +11,7 @@ import com.nordinary.hush.repository.AlarmRepository
 import com.nordinary.hush.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -52,18 +53,17 @@ class SetAlarmHandlerActivity : ComponentActivity() {
 
     val hours = intent.getIntExtra(AlarmClock.EXTRA_HOUR, 0)
     val minutes = intent.getIntExtra(AlarmClock.EXTRA_MINUTES, 0)
-    val weeklySchedule = intent.getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS).let { days ->
-      var schedule = 0
-      days?.forEach { schedule = schedule or (1 shl (it - 1)) }
-      schedule
+    val days = intent.getIntegerArrayListExtra(AlarmClock.EXTRA_DAYS).orEmpty()
+    if (hours !in 0..23 || minutes !in 0..59 || days.any { it !in Calendar.SUNDAY..Calendar.SATURDAY }) {
+      return null
     }
 
     return Alarm(
       id = 0,
       label = intent.getStringExtra(AlarmClock.EXTRA_MESSAGE),
-      isEnabled = true,
+      isEnabled = alarmRepository.canScheduleAlarms(),
       minuteOfDay = hours * 60 + minutes,
-      weeklySchedule = weeklySchedule,
+      weeklySchedule = days.fold(0) { schedule, day -> schedule or (1 shl (day - 1)) },
       preset = null,
       vibrate = intent.getBooleanExtra(AlarmClock.EXTRA_VIBRATE, true),
     )

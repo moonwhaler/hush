@@ -89,7 +89,8 @@ fun RecorderScreen(
     if (state == RecorderViewModel.State.FINISHED) onRecorded(viewModel.sessionId)
   }
 
-  DetailScaffold(title = stringResource(R.string.recorder), onBack = onBack) { padding ->
+  val leave = rememberLeaveAction(unsaved = recording, onBack = onBack)
+  DetailScaffold(title = stringResource(R.string.recorder), onBack = leave) { padding ->
     Column(
       Modifier
         .fillMaxSize()

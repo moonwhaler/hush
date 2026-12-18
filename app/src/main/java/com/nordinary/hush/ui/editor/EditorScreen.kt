@@ -55,6 +55,7 @@ import com.nordinary.hush.ui.components.DetailScaffold
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.components.rememberSliderState
 import com.nordinary.hush.ui.nav.EditorRoute
+import com.nordinary.hush.ui.recorder.rememberLeaveAction
 import com.nordinary.hush.ui.theme.glassOr
 import com.nordinary.hush.useraudio.LoopRange
 import com.nordinary.hush.useraudio.SeamQuality
@@ -79,7 +80,8 @@ fun EditorScreen(onBack: () -> Unit, onSaved: () -> Unit, viewModel: EditorViewM
   }
 
   val title = stringResource(if (viewModel.isEditing) R.string.user_sound_edit else R.string.user_sound_editor)
-  DetailScaffold(title = title, onBack = onBack) { padding ->
+  val leave = rememberLeaveAction(unsaved = viewModel.holdsRecording(state), onBack = onBack)
+  DetailScaffold(title = title, onBack = leave) { padding ->
     Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
       Box(Modifier.weight(1F).fillMaxWidth()) {
         EditorContent(state, range, previewing, name, nameMissing, viewModel) {
@@ -93,7 +95,7 @@ fun EditorScreen(onBack: () -> Unit, onSaved: () -> Unit, viewModel: EditorViewM
           Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
           horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          OutlinedButton(onClick = onBack, modifier = Modifier.weight(1F)) { Text(stringResource(R.string.cancel)) }
+          OutlinedButton(onClick = leave, modifier = Modifier.weight(1F)) { Text(stringResource(R.string.cancel)) }
           Button(
             onClick = { if (name.isBlank()) nameMissing = true else viewModel.save(name.trim()) },
             modifier = Modifier.weight(1F),

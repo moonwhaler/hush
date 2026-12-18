@@ -58,7 +58,7 @@ import kotlin.time.Duration.Companion.seconds
 class EditorViewModel @Inject constructor(
   @ApplicationContext private val context: Context,
   private val userSoundRepository: UserSoundRepository,
-  savedStateHandle: SavedStateHandle,
+  private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
   private val args = savedStateHandle.toRoute<EditorRoute>()
@@ -88,7 +88,7 @@ class EditorViewModel @Inject constructor(
    */
   private var crossfade = LoopRange.DEFAULT_CROSSFADE
 
-  private val stateFlow = MutableStateFlow<State>(State.Loading(R.string.user_sound_reading))
+  private val stateFlow = MutableStateFlow<State>(READING)
   val state: StateFlow<State> = stateFlow
 
   private val rangeFlow = MutableStateFlow<LoopRange?>(null)
@@ -130,6 +130,12 @@ class EditorViewModel @Inject constructor(
   }
 
   /**
+   * Whether the editor holds a new recording in [state] that leaving deletes.
+   */
+  fun holdsRecording(state: State): Boolean =
+    args.kind == UserSoundDto.Kind.RECORDING && !isEditing && (state == READING || state is State.Ready)
+
+  /**
    * The share of the loop the preview has played, from 0 to 1, or null while no preview plays.
    */
   fun previewProgress(): Float? = preview.progress()
@@ -157,7 +163,7 @@ class EditorViewModel @Inject constructor(
         val snapped = withContext(Dispatchers.Default) { search.snap(before, edge, aligner) }
         if (rangeFlow.value == before && snapped != before) {
           stopPreview()
-          rangeFlow.value = snapped
+          changeRange(snapped)
         }
       } catch (e: CancellationException) {
         throw e
@@ -308,7 +314,7 @@ class EditorViewModel @Inject constructor(
     crossfade = range.crossfade
     stopPreview()
     appliedFlow.value = range
-    rangeFlow.value = range
+    changeRange(range)
     if (playSeam) startPreview(stopAfter = PREVIEW_LEAD_IN + SEAM_TAIL)
   }
 
@@ -344,11 +350,14 @@ class EditorViewModel @Inject constructor(
     this.scan = scan
     search = LoopSearch(scan.features, scan.durationSeconds)
     loadedRange = args.loop?.constrainedTo(scan.durationSeconds)
-    val range = loadedRange ?: LoopFinder.initialRange(scan, recording = args.kind == UserSoundDto.Kind.RECORDING)
+    val keptRange = savedStateHandle.get<DoubleArray>(KEY_RANGE)
+      ?.let { (start, end, crossfade) -> LoopRange(start, end, crossfade).constrainedTo(scan.durationSeconds) }
+      ?: loadedRange
+    val range = keptRange ?: LoopFinder.initialRange(scan, recording = args.kind == UserSoundDto.Kind.RECORDING)
     crossfade = range.crossfade
     rangeFlow.value = range
     stateFlow.value = State.Ready(scan)
-    if (loadedRange == null) find(playSeam = false)
+    if (keptRange == null) find(playSeam = false)
   }
 
   private suspend fun copySource() = withContext(Dispatchers.IO) {
@@ -365,7 +374,15 @@ class EditorViewModel @Inject constructor(
     val next = change(current).constrainedTo(duration)
     if (next == current) return
     stopPreview()
-    rangeFlow.value = next
+    changeRange(next)
+  }
+
+  /**
+   * Sets the loop and keeps it for when the system ends the app in the background.
+   */
+  private fun changeRange(range: LoopRange) {
+    rangeFlow.value = range
+    savedStateHandle[KEY_RANGE] = doubleArrayOf(range.start, range.end, range.crossfade)
   }
 
   private fun stopPreview() {
@@ -391,6 +408,8 @@ class EditorViewModel @Inject constructor(
 
   private companion object {
     const val LOG_TAG = "UserSoundEditor"
+    const val KEY_RANGE = "range"
+    val READING = State.Loading(R.string.user_sound_reading)
     val PREVIEW_LEAD_IN = 3.seconds
     val SEAM_TAIL = 3.seconds
   }

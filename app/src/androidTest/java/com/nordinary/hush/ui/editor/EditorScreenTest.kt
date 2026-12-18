@@ -23,6 +23,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeLeft
+import androidx.lifecycle.SavedStateHandle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -36,9 +38,11 @@ import com.nordinary.hush.testing.string
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.nav.EditorRoute
 import com.nordinary.hush.ui.nav.HomeRoute
+import com.nordinary.hush.useraudio.LoopRange
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import io.mockk.mockk
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -166,7 +170,62 @@ class EditorScreenTest {
   @Test
   fun leavingTheEditorWhileSavingKeepsTheSound() {
     hiltRule.inject()
-    writeSine(input, 120, 0)
+    val navController = openRecording(seconds = 120)
+    composeRule.onNodeWithText(string(R.string.save)).performClick()
+    awaitText(R.string.user_sound_saving)
+    composeRule.runOnUiThread { navController.popBackStack() }
+
+    composeRule.waitUntil(60_000) { runBlocking { userSounds.entries().first().isNotEmpty() } }
+    composeRule.waitUntil(5_000) { !userSoundSource(context, SESSION_ID).exists() }
+  }
+
+  @Test
+  fun leavingARecordingAsksFirst() {
+    val navController = openRecording(seconds = 12)
+    composeRule.onNodeWithText(string(R.string.cancel)).performClick()
+    composeRule.onNodeWithText(string(R.string.recording_keep)).performClick()
+    composeRule.onNodeWithText(string(R.string.recording_discard_title)).assertDoesNotExist()
+    composeRule.onNodeWithText(string(R.string.save)).assertExists()
+    assertTrue(userSoundSource(context, SESSION_ID).exists())
+
+    composeRule.runOnUiThread { composeRule.activity.onBackPressedDispatcher.onBackPressed() }
+    composeRule.onNodeWithText(string(R.string.recording_discard)).performClick()
+    composeRule.waitUntil(5_000) { !userSoundSource(context, SESSION_ID).exists() }
+    composeRule.runOnIdle { assertTrue(navController.currentDestination?.hasRoute<HomeRoute>() == true) }
+  }
+
+  @Test
+  fun leavingAnImportDoesNotAsk() {
+    openRecording(seconds = 12, kind = UserSoundDto.Kind.IMPORT)
+    composeRule.onNodeWithText(string(R.string.cancel)).performClick()
+    composeRule.waitUntil(5_000) { !userSoundSource(context, SESSION_ID).exists() }
+  }
+
+  @Test
+  fun theLoopOutlastsTheProcess() {
+    writeSine(userSoundSource(context, SESSION_ID), 60, 0)
+    val handle = SavedStateHandle(mapOf("sessionId" to SESSION_ID, "kind" to UserSoundDto.Kind.RECORDING))
+    val first = composeRule.runOnUiThread { EditorViewModel(context, mockk(), handle) }
+    composeRule.waitUntil(20_000) { first.state.value is EditorViewModel.State.Ready && !first.isFinding.value }
+    composeRule.runOnUiThread {
+      first.setLoop(7.0, 21.0)
+      first.setCrossfade(1.5)
+    }
+
+    val second = composeRule.runOnUiThread { EditorViewModel(context, mockk(), handle) }
+    composeRule.waitUntil(20_000) { second.state.value is EditorViewModel.State.Ready }
+    composeRule.waitForIdle()
+    assertEquals(LoopRange(7.0, 21.0, 1.5), second.range.value)
+  }
+
+  /**
+   * Opens the editor on top of another screen.
+   */
+  private fun openRecording(
+    seconds: Int,
+    kind: UserSoundDto.Kind = UserSoundDto.Kind.RECORDING,
+  ): NavHostController {
+    writeSine(input, seconds, 0)
     lateinit var navController: NavHostController
     composeRule.setContent {
       navController = rememberNavController()
@@ -174,7 +233,7 @@ class EditorScreenTest {
         CompositionLocalProvider(LocalSnackbarHostState provides remember { SnackbarHostState() }) {
           NavHost(navController, startDestination = HomeRoute) {
             composable<HomeRoute> {}
-            composable<EditorRoute> { EditorScreen(onBack = {}, onSaved = {}) }
+            composable<EditorRoute> { EditorScreen(onBack = navController::navigateUp, onSaved = {}) }
           }
         }
       }
@@ -182,16 +241,11 @@ class EditorScreenTest {
 
     val uri = Uri.fromFile(input).toString()
     composeRule.runOnUiThread {
-      navController.navigate(EditorRoute(SESSION_ID, UserSoundDto.Kind.RECORDING, uri, "Sine"))
+      navController.navigate(EditorRoute(SESSION_ID, kind, uri, "Sine"))
     }
 
     awaitText(R.string.save)
-    composeRule.onNodeWithText(string(R.string.save)).performClick()
-    awaitText(R.string.user_sound_saving)
-    composeRule.runOnUiThread { navController.popBackStack() }
-
-    composeRule.waitUntil(60_000) { runBlocking { userSounds.entries().first().isNotEmpty() } }
-    composeRule.waitUntil(5_000) { !userSoundSource(context, SESSION_ID).exists() }
+    return navController
   }
 
   private fun awaitText(text: Int) = composeRule.waitUntil(10_000) {

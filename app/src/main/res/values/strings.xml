@@ -159,6 +159,10 @@
     <string name="recorder_permission_denied">Recording needs access to the microphone.</string>
     <string name="open_app_settings">Open app settings</string>
     <string name="recorder_hint">Place the phone where the sound is and keep still while it records. Recordings stop after 10 minutes. The screen stays on, and leaving it ends the recording.</string>
+    <string name="recording_discard_title">Discard recording?</string>
+    <string name="recording_discard_message">The recording isn’t saved and will be deleted.</string>
+    <string name="recording_discard">Discard</string>
+    <string name="recording_keep">Keep</string>
     <string name="sound_from_pack">From the sound pack %1$s.</string>
     <string name="packs">Sound packs</string>
     <string name="packs_description">Sound packs add recorded sounds to the library. Packs from the list are reviewed for Hush; any GitHub repository can publish a pack in its releases.</string>

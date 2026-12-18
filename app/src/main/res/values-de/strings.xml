@@ -159,6 +159,10 @@
     <string name="recorder_permission_denied">Für die Aufnahme ist Zugriff auf das Mikrofon nötig.</string>
     <string name="open_app_settings">App-Einstellungen öffnen</string>
     <string name="recorder_hint">Leg das Smartphone dorthin, wo das Geräusch ist, und halte still, während es aufnimmt. Aufnahmen enden nach 10 Minuten. Der Bildschirm bleibt an; verlässt du ihn, endet die Aufnahme.</string>
+    <string name="recording_discard_title">Aufnahme verwerfen?</string>
+    <string name="recording_discard_message">Die Aufnahme ist nicht gespeichert und wird gelöscht.</string>
+    <string name="recording_discard">Verwerfen</string>
+    <string name="recording_keep">Behalten</string>
     <string name="sound_from_pack">Aus dem Klangpaket %1$s.</string>
     <string name="packs">Klangpakete</string>
     <string name="packs_description">Klangpakete fügen der Bibliothek aufgenommene Klänge hinzu. Pakete aus der Liste sind für Hush geprüft; jedes GitHub-Repository kann ein Paket in seinen Releases veröffentlichen.</string>

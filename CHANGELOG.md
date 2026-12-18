@@ -2,7 +2,7 @@
 
 Every release requires Android 12 or later.
 
-## Unreleased
+## [1.6.1](https://github.com/moonwhaler/hush/releases/tag/1.6.1) - 2026-12-18
 
 - The player shows the mix's name, its status and the stop and play buttons beside the sleep-timer dial, so the volume and the sounds move up. With large text or on narrow screens the dial sits above them.
 - The player and the other sheets follow a swipe down on their content at every height. Sheets about as high as the screen shook and stayed open. Sheets reach up to the status bar.

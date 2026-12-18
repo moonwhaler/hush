@@ -198,7 +198,12 @@ data class PackItem(
   val installed: InstalledPack?,
   val download: PackDownload?,
   val installState: PackInstaller.State?,
-)
+) {
+  /**
+   * Identifies the item in the list. Several installed packs can share a [key], as they come from one repository.
+   */
+  val id: String get() = installed?.pack?.id ?: key
+}
 
 fun packErrorText(context: Context, error: Throwable): String = when (error) {
   is NoPackInReleaseException -> context.getString(R.string.packs_error_no_pack)

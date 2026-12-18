@@ -122,6 +122,11 @@ class BackupRestoreTest {
   }
 
   @Test(expected = InvalidBackupException::class)
+  fun restore_rejectsLargeOtherFiles(): Unit = runBlocking {
+    restore(ByteArray(9 * 1024 * 1024), RestoreMode.MERGE)
+  }
+
+  @Test(expected = InvalidBackupException::class)
   fun restore_rejectsMixFilesWithoutMixes(): Unit = runBlocking {
     restore("""{"version":"v1"}""".toByteArray(), RestoreMode.MERGE)
   }

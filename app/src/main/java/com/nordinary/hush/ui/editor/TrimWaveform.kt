@@ -129,9 +129,7 @@ internal fun TrimWaveform(
   val startLabel = stringResource(R.string.user_sound_loop_start)
   val endLabel = stringResource(R.string.user_sound_loop_end)
 
-  fun startBounds(end: Double) = max(0.0, end - LoopRange.MAX_LOOP)..end - LoopRange.MIN_LOOP
-  fun endBounds(start: Double) =
-    start + LoopRange.MIN_LOOP..min(start + LoopRange.MAX_LOOP, duration - LoopRange.MIN_CROSSFADE)
+  fun change(next: LoopRange) = onLoopChange(next.start, next.end)
 
   Column(modifier) {
     Box(
@@ -171,19 +169,17 @@ internal fun TrimWaveform(
               when (active) {
                 Grip.START -> {
                   start += seconds + panned
-                  onLoopChange(start.coerceIn(startBounds(atDown.end)), atDown.end)
+                  change(atDown.withStart(start))
                 }
 
                 Grip.END -> {
                   end += seconds + panned
-                  onLoopChange(atDown.start, end.coerceIn(endBounds(atDown.start)))
+                  change(atDown.withEnd(end, duration))
                 }
 
                 Grip.LOOP -> {
                   slide += seconds
-                  val step = (slide / SLIDE_STEP).roundToInt() * SLIDE_STEP
-                  val shift = step.coerceIn(-atDown.start, duration - atDown.crossfade - atDown.end)
-                  onLoopChange(atDown.start + shift, atDown.end + shift)
+                  change(atDown.movedBy((slide / SLIDE_STEP).roundToInt() * SLIDE_STEP, duration))
                 }
 
                 Grip.VIEW -> viewport.panBy(-seconds)

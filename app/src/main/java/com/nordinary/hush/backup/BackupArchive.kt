@@ -68,7 +68,7 @@ object BackupArchive {
   fun readManifest(zip: ZipInputStream): BackupManifest {
     val entry = zip.nextEntry ?: throw InvalidBackupException("empty archive")
     if (entry.name != MANIFEST) throw InvalidBackupException("first entry is ${entry.name}")
-    return BackupManifest.parse(readLimited(zip, MAX_MANIFEST_BYTES).decodeToString())
+    return BackupManifest.parse(readText(zip))
   }
 
   /**
@@ -107,6 +107,13 @@ object BackupArchive {
     (expected.keys - files.keys).firstOrNull()?.let { throw InvalidBackupException("$it missing") }
     return files
   }
+
+  /**
+   * Reads the text of a manifest from [input].
+   *
+   * @throws InvalidBackupException if it is too large for one.
+   */
+  fun readText(input: InputStream): String = readLimited(input, MAX_MANIFEST_BYTES).decodeToString()
 
   private fun readLimited(input: InputStream, maxBytes: Int): ByteArray {
     val bytes = input.readAtMost(maxBytes + 1)

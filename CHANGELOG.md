@@ -11,6 +11,12 @@ Every release requires Android 12 or later.
 - An alarm without a playable mix plays a generated sound when the phone's alarm tone is missing or can't be played.
 - The alarm screen opens on every ring, also after a snooze, and closes when its alarm ends while the screen is off.
 - Alarms set by other apps with an invalid time or weekday open the alarms tab instead of being saved.
+- A new sound or recording is saved to the end when the editor is closed during "Saving the sound…". A finished recording opens in the editor when Android ended Hush in the background.
+- Dragging the loop in the sound editor works at the very start and end of a recording, where it could close the app.
+- A mix link with missing or invalid volumes shows a message instead of closing the app.
+- Restoring a backup finishes in the background. Files that aren't backups are rejected also when they are large, and packs with an invalid address are left out of the pack download.
+- The packs page opens with several packs from one GitHub repository, and the Freesound results with repeated entries.
+- Hush may use more memory for long sounds. A sound that doesn't fit stops, and the rest of the mix plays on.
 
 ## [1.6.1](https://github.com/moonwhaler/hush/releases/tag/1.6.1) - 2026-12-18
 

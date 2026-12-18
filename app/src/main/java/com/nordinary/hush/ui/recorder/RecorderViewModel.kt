@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nordinary.hush.useraudio.MicRecorder
+import com.nordinary.hush.useraudio.WavFormat
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -30,7 +31,10 @@ class RecorderViewModel @Inject constructor(
   private val recorder = MicRecorder(context)
   private var job: Job? = null
 
-  private val stateFlow = MutableStateFlow(State.IDLE)
+  /**
+   * Starts finished when the session's recording is already complete, after the system ended the app in the background.
+   */
+  private val stateFlow = MutableStateFlow(if (hasRecording()) State.FINISHED else State.IDLE)
   val state: StateFlow<State> = stateFlow
 
   private val levelFlow = MutableStateFlow(0F)
@@ -75,6 +79,8 @@ class RecorderViewModel @Inject constructor(
       if (stateFlow.value == State.RECORDING) stateFlow.value = State.FINISHED
     }
   }
+
+  private fun hasRecording(): Boolean = file.exists() && WavFormat.read(file) != null
 
   override fun onCleared() {
     if (stateFlow.value != State.FINISHED) file.delete()

@@ -44,6 +44,12 @@ class PackManifestTest {
   }
 
   @Test
+  fun parse_limitsOverlappingClips() {
+    val manifest = PackFixtures.manifest().replace("\"minGap\": 2", "\"maxOverlap\": 2000000000, \"minGap\": 2")
+    assertEquals(32, PackManifest.parse(manifest, gson).sounds.first().layers.single().params.maxOverlap)
+  }
+
+  @Test
   fun parse_readsTranslations() {
     val manifest = PackFixtures.manifest()
       .replace("\"name\": \"Test pack test\"", "\"name\": \"Test pack test\", $GERMAN_PACK")

@@ -32,6 +32,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -68,7 +70,7 @@ class EditorViewModel @Inject constructor(
   private var previewJob: Job? = null
   private var findJob: Job? = null
   private var snapJob: Job? = null
-  private var isSaved = false
+  private var isSaving = false
 
   /**
    * The loops the finder found, best first, and the one the user is on.
@@ -223,46 +225,53 @@ class EditorViewModel @Inject constructor(
     }
   }
 
+  /**
+   * Saves the sound under [name]. A save that has started also finishes when the user leaves the editor.
+   */
   fun save(name: String) {
     val range = rangeFlow.value ?: return
     val scan = scan ?: return
     stopPreview()
+    isSaving = true
     stateFlow.value = State.Loading(R.string.user_sound_saving)
     viewModelScope.launch {
-      try {
-        val write: suspend (File) -> Int = { file ->
-          val clip = decode(range)
-          OpusFileWriter.write(clip, scan.channels.coerceAtMost(2), file)
-          clip.frames
-        }
+      withContext(NonCancellable) { store(name, range, scan) }
+    }
+  }
 
-        val original = UserSoundRepository.Original(range.start) { OriginalAudio.write(source, it) }
-        when {
-          args.soundId == null -> userSoundRepository.add(
-            name,
-            args.kind,
-            args.sourceName,
-            frames(range.crossfade),
-            args.credit,
-            original,
-            write,
-          )
-
-          range == loadedRange -> userSoundRepository.rename(args.soundId, name)
-
-          else -> userSoundRepository.replace(args.soundId, name, frames(range.crossfade), original, write)
-        }
-
-        isSaved = true
-        source.delete()
-        stateFlow.value = State.Saved
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        Log.w(LOG_TAG, "save: failed to save the sound", e)
-        stateFlow.value = State.Ready(scan)
-        messagesFlow.tryEmit(R.string.user_sound_save_failed)
+  private suspend fun store(name: String, range: LoopRange, scan: AudioScan) {
+    try {
+      val write: suspend (File) -> Int = { file ->
+        val clip = decode(range)
+        OpusFileWriter.write(clip, scan.channels.coerceAtMost(2), file)
+        clip.frames
       }
+
+      val original = UserSoundRepository.Original(range.start) { OriginalAudio.write(source, it) }
+      when {
+        args.soundId == null -> userSoundRepository.add(
+          name,
+          args.kind,
+          args.sourceName,
+          frames(range.crossfade),
+          args.credit,
+          original,
+          write,
+        )
+
+        range == loadedRange -> userSoundRepository.rename(args.soundId, name)
+
+        else -> userSoundRepository.replace(args.soundId, name, frames(range.crossfade), original, write)
+      }
+
+      source.delete()
+      stateFlow.value = State.Saved
+    } catch (e: Exception) {
+      Log.w(LOG_TAG, "store: failed to save the sound", e)
+      isSaving = false
+      if (!viewModelScope.isActive) source.delete()
+      stateFlow.value = State.Ready(scan)
+      messagesFlow.tryEmit(R.string.user_sound_save_failed)
     }
   }
 
@@ -312,7 +321,7 @@ class EditorViewModel @Inject constructor(
 
   override fun onCleared() {
     preview.release()
-    if (!isSaved) source.delete()
+    if (!isSaving) source.delete()
   }
 
   private suspend fun load() {

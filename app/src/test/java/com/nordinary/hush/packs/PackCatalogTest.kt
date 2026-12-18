@@ -44,6 +44,8 @@ class PackCatalogTest {
            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
            "size": 1000, "sounds": 4, "licenses": ["CC0-1.0"],
            "translations": {"de": {"name": "Regen", "description": "Regen auf Blättern."}}},
+          {"id": "rain", "version": 1, "name": "Rain again", "url": "https://example.com/r.hushpack",
+           "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
           {"id": "broken", "version": 1, "name": "Broken", "url": "https://example.com/b.hushpack",
            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
            "translations": {"de": {"name": ""}}},

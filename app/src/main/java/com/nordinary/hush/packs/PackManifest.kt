@@ -21,6 +21,7 @@ object PackManifest {
 
   private const val MAX_SOUNDS = 200
   private const val MAX_TEXT = 300
+  private const val MAX_OVERLAP = 32
   private const val MAX_FRAMES = 10 * 60 * CLIP_SAMPLE_RATE
 
   /**
@@ -101,7 +102,7 @@ object PackManifest {
         minGainDb = json.minGainDb ?: 0F,
         maxGainDb = json.maxGainDb ?: 0F,
         maxPan = json.maxPan ?: DEFAULT_MAX_PAN,
-        maxOverlap = json.maxOverlap ?: DEFAULT_MAX_OVERLAP,
+        maxOverlap = (json.maxOverlap ?: DEFAULT_MAX_OVERLAP).coerceAtMost(MAX_OVERLAP),
       )
     } catch (e: IllegalArgumentException) {
       fail("$key: ${e.message}")

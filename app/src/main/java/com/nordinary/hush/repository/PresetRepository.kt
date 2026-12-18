@@ -4,7 +4,7 @@ import android.net.Uri
 import androidx.core.net.toUri
 import androidx.room.withTransaction
 import com.google.gson.Gson
-import com.google.gson.JsonSyntaxException
+import com.google.gson.JsonParseException
 import com.nordinary.hush.data.AppDatabase
 import com.nordinary.hush.engine.SoundLibrary
 import com.nordinary.hush.models.Mix
@@ -150,12 +150,13 @@ class PresetRepository @Inject constructor(
     val soundStatesJson = uri.getQueryParameter(URI_PARAM_SOUND_STATES) ?: return null
     val soundSpeedsJson = uri.getQueryParameter(URI_PARAM_SOUND_SPEEDS)
     return try {
-      val soundStates: SortedMap<String, Float> = gson.fromJson(soundStatesJson, Preset.GSON_TYPE_SOUND_STATES)
-      val soundSpeeds: SortedMap<String, Int>? = soundSpeedsJson?.let {
-        gson.fromJson(it, Preset.GSON_TYPE_SOUND_SPEEDS)
-      }
-      Preset(name, soundStates, soundSpeeds ?: sortedMapOf()).normalized()
-    } catch (e: JsonSyntaxException) {
+      val volumes: Map<String, Float?>? = gson.fromJson(soundStatesJson, Preset.GSON_TYPE_SOUND_STATES)
+      val speeds: Map<String, Int?>? = soundSpeedsJson?.let { gson.fromJson(it, Preset.GSON_TYPE_SOUND_SPEEDS) }
+      val soundStates =
+        volumes?.mapValues { (_, volume) -> volume?.takeIf { it in 0F..1F } ?: return null } ?: return null
+      val soundSpeeds = speeds.orEmpty().mapValues { (_, speed) -> speed ?: return null }
+      Preset(name, soundStates.toSortedMap(), soundSpeeds.toSortedMap()).normalized()
+    } catch (e: JsonParseException) {
       null
     }
   }

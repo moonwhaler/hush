@@ -266,6 +266,18 @@ class PresetRepositoryTest {
   }
 
   @Test
+  fun readFromUrl_rejectsBrokenMixes() = runTest {
+    val repository = presetRepository(this)
+    listOf("", "null", "3", """{"rain":5}""", """{"rain":-0.1}""", """{"rain":null}""", """{"rain":"NaN"}""").forEach {
+      assertNull(it, repository.readFromUrl("hush://preset?v=1&n=test&s=${Uri.encode(it)}"))
+    }
+
+    val mix = Uri.encode("""{"rain":1.0}""")
+    assertNull(repository.readFromUrl("hush://preset?v=1&n=test&s=$mix&p=${Uri.encode("""{"rain":null}""")}"))
+    assertNotNull(repository.readFromUrl("hush://preset?v=1&n=test&s=$mix&p=null"))
+  }
+
+  @Test
   fun readFromUrl_normalisesSpeedsOfTheMix() = runTest {
     val url = "hush://preset?v=1&n=test&" +
       "s=${Uri.encode("""{"rain":1.0}""")}&" +

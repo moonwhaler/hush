@@ -67,12 +67,6 @@ class SoundLibrary(
     emit(emptyList())
   }
 
-  private fun Preset.withSounds(predicate: (String) -> Boolean): Preset? {
-    val kept = soundStates.filterKeys(predicate)
-    if (kept.isEmpty()) return null
-    return copy(soundStates = kept.toSortedMap(), soundSpeeds = soundSpeeds.filterKeys(predicate).toSortedMap())
-  }
-
   companion object {
     /**
      * The prefix of the ids of the user's sounds.

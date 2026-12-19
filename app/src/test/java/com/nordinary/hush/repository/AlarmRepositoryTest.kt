@@ -11,8 +11,10 @@ import com.nordinary.hush.data.AppDatabase
 import com.nordinary.hush.data.models.AlarmDto
 import com.nordinary.hush.models.Alarm
 import com.nordinary.hush.models.Preset
+import com.nordinary.hush.models.toLockedAlarm
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -38,7 +40,8 @@ class AlarmRepositoryTest {
 
   private lateinit var presetRepositoryMock: PresetRepository
   private lateinit var settingsRepositoryMock: SettingsRepository
-  private lateinit var pendingIntentBuilderMock: AlarmRepository.PendingIntentBuilder
+  private lateinit var pendingIntentBuilderMock: AlarmScheduler.PendingIntentBuilder
+  private lateinit var lockedAlarmsMock: LockedAlarmStore
   private lateinit var alarmDaoMock: AlarmDao
   private lateinit var shadowAlarmManager: ShadowAlarmManager
   private lateinit var repository: AlarmRepository
@@ -52,6 +55,9 @@ class AlarmRepositoryTest {
     settingsRepositoryMock = mockk(relaxed = true)
     pendingIntentBuilderMock = mockk(relaxed = true)
     alarmDaoMock = mockk(relaxed = true)
+    lockedAlarmsMock = mockk(relaxed = true) {
+      every { changes() } returns emptyList()
+    }
     val appDb = mockk<AppDatabase> {
       every { alarms() } returns alarmDaoMock
       val transactionLambda = slot<suspend () -> Unit>()
@@ -61,11 +67,11 @@ class AlarmRepositoryTest {
     val alarmManager = requireNotNull(context.getSystemService<AlarmManager>())
     shadowAlarmManager = shadowOf(alarmManager)
     repository = AlarmRepository(
-      alarmManager = alarmManager,
+      scheduler = AlarmScheduler(alarmManager, pendingIntentBuilderMock),
       presetRepository = presetRepositoryMock,
       settingsRepository = settingsRepositoryMock,
       appDb = appDb,
-      pendingIntentBuilder = pendingIntentBuilderMock,
+      lockedAlarms = lockedAlarmsMock,
     )
   }
 
@@ -226,6 +232,7 @@ class AlarmRepositoryTest {
     val snoozed =
       buildAlarmDto(id = 1, minuteOfDay = 360, weeklySchedule = 0b1111111, snoozedUntilMillis = snoozedUntil)
     val alarm = buildAlarm(id = 1, minuteOfDay = 360, weeklySchedule = 0b1111111)
+      .copy(snoozedUntilMillis = snoozedUntil)
 
     storeAlarm(snoozed)
     repository.save(alarm.copy(label = "label"))
@@ -237,6 +244,44 @@ class AlarmRepositoryTest {
     storeAlarm(snoozed)
     repository.save(alarm.copy(minuteOfDay = 420))
     assertNull(storedAlarm.snoozedUntilMillis)
+  }
+
+  @Test
+  fun save_withoutSnoozeEndsTheSnoozeOfAnAlarmThatIsOff() = runTest {
+    val snoozedUntil = System.currentTimeMillis() + 10.minutes.inWholeMilliseconds
+    storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 360, isEnabled = false, snoozedUntilMillis = snoozedUntil))
+    repository.save(buildAlarm(id = 1, minuteOfDay = 360, isEnabled = false))
+    assertNull(storedAlarm.snoozedUntilMillis)
+    assertNull(shadowAlarmManager.peekNextScheduledAlarm())
+  }
+
+  @Test
+  fun rescheduleAll_ringsASnoozeThatJustEnded() = runTest {
+    val snoozedUntil = System.currentTimeMillis() - 1000
+    storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 360, isEnabled = false, snoozedUntilMillis = snoozedUntil))
+    repository.rescheduleAll()
+    assertEquals(snoozedUntil, shadowAlarmManager.peekNextScheduledAlarm()?.triggerAtMs)
+  }
+
+  @Test
+  fun keepLockedCopy_mergesBeforeItStores() = runTest {
+    val snoozedUntil = System.currentTimeMillis() + 10.minutes.inWholeMilliseconds
+    storeAlarm(buildAlarmDto(id = 1, minuteOfDay = 360))
+    every { alarmDaoMock.listFlow() } answers { flowOf(listOf(storedAlarm)) }
+    every { presetRepositoryMock.listFlow() } returns flowOf(emptyList())
+    every { settingsRepositoryMock.alarmsFlow() } returns flowOf(SettingsRepository.AlarmSettings(10, 5, 1))
+    val change = buildAlarm(id = 1, minuteOfDay = 360, isEnabled = false).toLockedAlarm()
+      .copy(snoozedUntilMillis = snoozedUntil, isChanged = true)
+    every { lockedAlarmsMock.changes() } returns listOf(change) andThen emptyList()
+
+    repository.keepLockedCopy()
+    assertFalse(storedAlarm.isEnabled)
+    assertEquals(snoozedUntil, storedAlarm.snoozedUntilMillis)
+    coVerifyOrder {
+      alarmDaoMock.save(any())
+      lockedAlarmsMock.clearChanges(listOf(change))
+      lockedAlarmsMock.store(match { it.single().snoozedUntilMillis == snoozedUntil }, any())
+    }
   }
 
   @Test

@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Cloud backup is off (android:allowBackup="false"). A transfer to a new device carries all data except the state of
-  automatic backups, whose folder permission doesn't carry over, and unfinished restores.
+  automatic backups, whose folder permission doesn't carry over, unfinished restores, and the copy of the alarms for the
+  time before the first unlock, which belongs to the starts of one phone.
 -->
 <data-extraction-rules>
   <device-transfer>
     <exclude
       domain="sharedpref"
       path="backup_state.xml" />
+    <exclude
+      domain="device_sharedpref"
+      path="locked_alarms.xml" />
     <exclude
       domain="file"
       path="backup_staging/" />

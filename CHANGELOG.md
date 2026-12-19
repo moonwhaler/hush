@@ -6,6 +6,10 @@ Every release requires Android 12 or later.
 
 - An alarm rings during a phone or internet call, at an eighth of its volume until the call ends. Another app that starts to play leaves a ringing alarm playing.
 - When a second alarm rings over the first, the open alarm screen changes to the second alarm. Snooze and Dismiss apply to it.
+- Alarms ring after a restart of the phone also before it is unlocked for the first time. They play the generated sounds of their mix, or the phone's alarm tone.
+- An alarm that was due while the phone was off rings after the start if it is up to 10 minutes late. Otherwise a notification shows the missed alarm, and an alarm without weekdays turns off.
+- An alarm with the phone's alarm tone ends the mix of an alarm that still rings. Both played at once before.
+- The alarm list shows until when an alarm is snoozed. Its switch is on and ends the snooze.
 - The sound editor stays open while it saves, so a recording that can't be saved is still there for another try.
 
 ## [1.6.2](https://github.com/moonwhaler/hush/releases/tag/1.6.2) - 2026-12-18

@@ -21,8 +21,8 @@ class LibraryState(
 
 /**
  * What restoring a backup changes. A merge keeps what the backup lacks and takes the backup's version of what both
- * hold; a replace keeps nothing. A backup of [mixesOnly] leaves the sounds, alarms, favourites and devices alone; devices of deleted mixes go
- * in every case.
+ * hold, where alarms with the same time and weekdays are the same alarm; a replace keeps nothing. A backup of
+ * [mixesOnly] leaves the sounds, alarms, favourites and devices alone; devices of deleted mixes go in every case.
  */
 class RestorePlan private constructor(
   /** All mixes after the restore, in their order. */
@@ -81,9 +81,11 @@ class RestorePlan private constructor(
       val deletedAlarmIds: Set<Int>
       if (merge) {
         val unmatched = current.alarms.toMutableList()
-        savedAlarms = alarms.map { alarm ->
-          val match = unmatched.firstOrNull { it.sameTimeAs(alarm) }?.also(unmatched::remove)
-          match?.copy(isEnabled = alarm.isEnabled, vibrate = alarm.vibrate) ?: alarm
+        fun take(predicate: (AlarmDto) -> Boolean) = unmatched.firstOrNull(predicate)?.also(unmatched::remove)
+        val sameAlarms = alarms.map { alarm -> take { it.isSameAlarmAs(alarm) } }
+        savedAlarms = alarms.zip(sameAlarms) { alarm, same ->
+          val match = same ?: take { it.ringsWith(alarm) }
+          if (match == null) alarm else alarm.copy(id = match.id, snoozedUntilMillis = match.snoozedUntilMillis)
         }
 
         deletedAlarmIds = emptySet()
@@ -116,10 +118,11 @@ class RestorePlan private constructor(
       vibrate = vibrate,
     )
 
-    private fun AlarmDto.sameTimeAs(other: AlarmDto): Boolean {
-      return minuteOfDay == other.minuteOfDay && weeklySchedule == other.weeklySchedule && label == other.label &&
-        presetId == other.presetId
-    }
+    private fun AlarmDto.isSameAlarmAs(other: AlarmDto): Boolean =
+      ringsWith(other) && label == other.label && presetId == other.presetId
+
+    private fun AlarmDto.ringsWith(other: AlarmDto): Boolean =
+      minuteOfDay == other.minuteOfDay && weeklySchedule == other.weeklySchedule
   }
 }
 

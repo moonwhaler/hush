@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
+import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.repository.PresetRepository
 import com.nordinary.hush.repository.SettingsRepository
 import com.nordinary.hush.repository.SettingsRepository.HomeTab
@@ -60,7 +61,8 @@ class MainActivity : ComponentActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    if (savedInstanceState == null) handleIntent(intent)
+    val reopened = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+    if (savedInstanceState == null && !reopened) handleIntent(intent)
     val initialTab = settingsRepository.launchTab()
     val requests = launchRequests.receiveAsFlow()
     val playIntro = savedInstanceState == null && settingsRepository.isIntroEnabled()
@@ -87,9 +89,12 @@ class MainActivity : ComponentActivity() {
       val stopStart by remember { playbackServiceController.getStopScheduleStartMillis() }
         .collectAsStateWithLifecycle(null)
 
+      val state by remember { playbackServiceController.getState() }
+        .collectAsStateWithLifecycle(SoundPlayerManager.State.STOPPED)
+
       val touchExploration = getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
       HushTheme(appearance) {
-        val windDown = rememberWindDown(stopAt, stopStart).takeIf {
+        val windDown = rememberWindDown(stopAt, stopStart, state == SoundPlayerManager.State.PLAYING).takeIf {
           LocalSky.current != null && appearance.contrast != Contrast.HIGH && !touchExploration
         }
 

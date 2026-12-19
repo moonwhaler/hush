@@ -48,6 +48,7 @@ import com.nordinary.hush.online.RemoteSound
 import com.nordinary.hush.ui.components.DetailScaffold
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.nav.EditorRoute
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -69,7 +70,7 @@ fun FreesoundScreen(
     viewModel.events.collect { event ->
       when (event) {
         is FreesoundViewModel.Event.OpenEditor -> onOpenEditor(event.route)
-        is FreesoundViewModel.Event.Error -> snackbar.showSnackbar(event.message)
+        is FreesoundViewModel.Event.Error -> launch { snackbar.showSnackbar(event.message) }
       }
     }
   }

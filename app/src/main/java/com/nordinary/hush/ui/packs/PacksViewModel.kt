@@ -58,8 +58,8 @@ class PacksViewModel @Inject constructor(
     indexPacks,
     repoPacks,
     installed,
-    installer.states,
-  ) { index, repos, installed, states -> buildItems(index, repos, installed, states) }
+    installer.downloads,
+  ) { index, repos, installed, downloads -> buildItems(index, repos, installed, downloads) }
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
   init {
@@ -116,7 +116,7 @@ class PacksViewModel @Inject constructor(
     index: List<IndexPack>,
     repos: Map<String, RepoPack>,
     installed: List<InstalledPack>,
-    states: Map<String, PackInstaller.State>,
+    downloads: Map<String, PackInstaller.Download>,
   ): List<PackItem> {
     val installedItems = installed.map { pack ->
       val repoUrl = pack.source.repoUrl
@@ -137,11 +137,10 @@ class PacksViewModel @Inject constructor(
         licenses = pack.pack.sounds.flatMap { it.credits }.map { it.license }.distinct(),
         installed = pack,
         download = update,
-        installState = states[key],
+        installState = downloads[key]?.state,
       )
     }
 
-    val installedKeys = installedItems.mapTo(HashSet()) { it.key }
     val installedIds = installed.mapTo(HashSet()) { it.pack.id }
     val available = index.filter { it.id !in installedIds }.map { pack ->
       PackItem(
@@ -154,26 +153,29 @@ class PacksViewModel @Inject constructor(
         licenses = pack.licenses,
         installed = null,
         download = PackDownload.of(pack),
-        installState = states[pack.id],
+        installState = downloads[pack.id]?.state,
       )
     }
 
-    val pendingRepos = repos.values.filter { it.repoUrl !in installedKeys && states[it.repoUrl] != null }.map { pack ->
+    val shownKeys = (installedItems + available).mapTo(HashSet()) { it.key }
+    val others = downloads.values.filter { it.request.key !in shownKeys }.map { download ->
+      val request = download.request
       PackItem(
-        key = pack.repoUrl,
-        name = Text.Plain(pack.name),
-        author = pack.repoUrl.removePrefix("https://github.com/"),
+        key = request.key,
+        name = Text.Plain(request.name),
+        author = request.source.repoUrl?.removePrefix("https://github.com/").orEmpty(),
         description = Text.Plain(""),
         sounds = null,
-        size = pack.size,
+        size = request.size.takeIf { it > 0 },
         licenses = emptyList(),
         installed = null,
-        download = PackDownload.of(pack),
-        installState = states[pack.repoUrl],
+        download = request,
+        installState = download.state,
+        id = "download:${request.key}",
       )
     }
 
-    return installedItems + pendingRepos + available
+    return installedItems + others + available
   }
 
   enum class IndexState { LOADING, LOADED, FAILED }
@@ -184,8 +186,9 @@ class PacksViewModel @Inject constructor(
 }
 
 /**
- * A pack on the packs screen: installed, available in the index, or being installed from a
- * repository. [download] installs or updates it.
+ * A pack on the packs screen: installed, available in the index, or any other that is being installed. [download]
+ * installs or updates it. [id] identifies the item in the list, as several installed packs can share a [key] when they
+ * come from one repository, and a download can replace an installed pack with another key.
  */
 data class PackItem(
   val key: String,
@@ -198,12 +201,8 @@ data class PackItem(
   val installed: InstalledPack?,
   val download: PackDownload?,
   val installState: PackInstaller.State?,
-) {
-  /**
-   * Identifies the item in the list. Several installed packs can share a [key], as they come from one repository.
-   */
-  val id: String get() = installed?.pack?.id ?: key
-}
+  val id: String = installed?.pack?.id ?: key,
+)
 
 fun packErrorText(context: Context, error: Throwable): String = when (error) {
   is NoPackInReleaseException -> context.getString(R.string.packs_error_no_pack)

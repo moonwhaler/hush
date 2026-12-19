@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayer
 import com.nordinary.hush.engine.SoundPlayerManager
+import com.nordinary.hush.engine.isActive
 import com.nordinary.hush.models.Mix
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.models.SoundInfo
@@ -15,7 +16,6 @@ import com.nordinary.hush.repository.PresetRepository
 import com.nordinary.hush.repository.SettingsRepository
 import com.nordinary.hush.repository.SoundRepository
 import com.nordinary.hush.service.SoundPlaybackService
-import com.nordinary.hush.ui.sounds.isActive
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.Channel
@@ -111,11 +111,10 @@ class PlayerViewModel @Inject constructor(
   }
 
   /**
-   * Plays [preset] and opens the sheet to change its mix.
+   * Plays [preset] and opens the sheet to change its mix, if any of its sounds can play.
    */
   fun edit(preset: Preset) {
-    controller.playPreset(preset)
-    openSheet()
+    if (controller.playPreset(preset)) openSheet()
   }
 
   /**

@@ -50,6 +50,7 @@ class SoundPlaybackNotificationManager(
   private val builder = NotificationCompat.Builder(service, CHANNEL_ID).apply {
     color = ContextCompat.getColor(service, R.color.md_theme_primary)
     setContentIntent(contentPi)
+    setContentTitle(defaultTitle)
     setDeleteIntent(stopPi)
     setOngoing(true)
     setShowWhen(false)
@@ -96,6 +97,16 @@ class SoundPlaybackNotificationManager(
     initChannel(service)
   }
 
+  /**
+   * Puts the service in the foreground. [setState] with [SoundPlayerManager.State.STOPPED] ends that.
+   */
+  @SuppressLint("ForegroundServiceType") // Lint reports the type as missing although the manifest declares it.
+  fun enterForeground() {
+    if (isServiceInForeground) return
+    isServiceInForeground = true
+    service.startForeground(NOTIFICATION_ID, builder.build())
+  }
+
   fun setState(state: SoundPlayerManager.State) {
     soundPlayerManagerState = state
     builder.setContentText(stateTexts[state])
@@ -108,7 +119,6 @@ class SoundPlaybackNotificationManager(
     updateForegroundNotification()
   }
 
-  @SuppressLint("ForegroundServiceType") // Lint reports the type as missing although the manifest declares it.
   private fun updateForegroundNotification() {
     if (soundPlayerManagerState == SoundPlayerManager.State.STOPPED) {
       if (isServiceInForeground) {
@@ -133,8 +143,7 @@ class SoundPlaybackNotificationManager(
     if (isServiceInForeground) {
       notificationManager.notify(NOTIFICATION_ID, builder.build())
     } else {
-      isServiceInForeground = true
-      service.startForeground(NOTIFICATION_ID, builder.build())
+      enterForeground()
     }
   }
 

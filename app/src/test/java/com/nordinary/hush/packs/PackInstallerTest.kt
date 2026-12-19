@@ -60,7 +60,7 @@ class PackInstallerTest {
     installer.install(download(serve(PackFixtures.manifest())))
     installer.settle()
 
-    assertEquals(emptyMap<String, PackInstaller.State>(), installer.states.value)
+    assertTrue(installer.downloads.value.isEmpty())
     val ids = repository.entries().first().map { it.info.id }
     assertEquals(listOf("pack.test.tone", "pack.test.drops"), ids)
     assertEquals(emptyList<String>(), stagingLeftovers())
@@ -72,7 +72,7 @@ class PackInstallerTest {
     installer.install(download(serve(PackFixtures.manifest())).copy(sha256 = "00"))
     installer.settle()
 
-    assertTrue(installer.states.value["test"] is PackInstaller.State.Failed)
+    assertTrue(installer.state("test") is PackInstaller.State.Failed)
     assertTrue(repository.installed.first().isEmpty())
     assertEquals(emptyList<String>(), stagingLeftovers())
   }
@@ -84,7 +84,7 @@ class PackInstallerTest {
     installer.install(download(url))
     installer.settle()
 
-    assertTrue(installer.states.value["test"] is PackInstaller.State.Failed)
+    assertTrue(installer.state("test") is PackInstaller.State.Failed)
     assertTrue(repository.installed.first().isEmpty())
   }
 
@@ -98,7 +98,7 @@ class PackInstallerTest {
 
     installer.install(download(serve(PackFixtures.manifest(version = 2, keys = listOf("tone")), listOf("tone"))))
     installer.settle()
-    val state = installer.states.value["test"] as PackInstaller.State.AwaitingConfirmation
+    val state = installer.state("test") as PackInstaller.State.AwaitingConfirmation
     assertEquals(listOf("Evening"), state.affectedPresets)
     assertEquals(1, repository.get("test")?.pack?.version)
 
@@ -119,13 +119,39 @@ class PackInstallerTest {
       .copy(key = "https://github.com/a/b", packId = null, source = PackSource("https://github.com/a/b", 1))
     installer.install(fromRepo)
     installer.settle()
-    val state = installer.states.value[fromRepo.key] as PackInstaller.State.AwaitingConfirmation
+    val state = installer.state(fromRepo.key) as PackInstaller.State.AwaitingConfirmation
     assertTrue(state.replacesOtherSource)
 
     installer.cancel(fromRepo.key)
     installer.settle()
-    assertNull(installer.states.value[fromRepo.key])
+    assertNull(installer.state(fromRepo.key))
     assertEquals(1, repository.get("test")?.pack?.version)
+  }
+
+  @Test
+  fun cancel_leavesTheNextDownloadOfTheSamePackAlone() = runTest {
+    val installer = installer()
+    val served = serve(PackFixtures.manifest())
+    val download = download(served)
+    installer.install(download)
+    installer.cancel(download.key)
+    assertNull(installer.state(download.key))
+
+    installer.install(download(serve(PackFixtures.manifest())))
+    assertTrue(installer.state(download.key) is PackInstaller.State.Downloading)
+    installer.settle()
+    assertTrue(installer.downloads.value.isEmpty())
+    assertEquals("test", repository.installed.first().single().pack.id)
+  }
+
+  @Test
+  fun install_deletesArchivesOfAnEarlierRun() = runTest {
+    val leftover = File(context.cacheDir, "downloads/old.zip").apply { parentFile?.mkdirs() }
+    leftover.writeText("old")
+    val installer = installer()
+    installer.install(download(serve(PackFixtures.manifest())))
+    installer.settle()
+    assertTrue(!leftover.exists())
   }
 
   @Test
@@ -154,13 +180,15 @@ class PackInstallerTest {
   }
 
   private suspend fun PackInstaller.settle() {
-    states.first { states ->
-      states.values.none {
-        it is PackInstaller.State.Downloading ||
-          it == PackInstaller.State.Verifying
+    downloads.first { downloads ->
+      downloads.values.none {
+        it.state is PackInstaller.State.Downloading ||
+          it.state == PackInstaller.State.Verifying
       }
     }
   }
+
+  private fun PackInstaller.state(key: String) = downloads.value[key]?.state
 
   private fun TestScope.installer() = PackInstaller(
     downloadDir = File(context.cacheDir, "downloads"),
@@ -187,6 +215,7 @@ class PackInstallerTest {
 
   private fun download(served: Pair<String, String>) = PackDownload(
     key = "test",
+    name = "Test",
     packId = "test",
     url = served.first,
     sha256 = served.second,

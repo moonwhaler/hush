@@ -94,6 +94,21 @@ class RestorePlanTest {
   }
 
   @Test
+  fun merge_matchesChangedAlarmsByTimeAfterTheUnchangedOnes() {
+    val pills = wake.copy(id = 8, label = "Pills", presetId = "b")
+    val withAlarms = backup.copy(
+      alarms = listOf(
+        BackupAlarm("Medicine", enabled = true, minuteOfDay = 420, weeklySchedule = 0, presetId = "a", vibrate = true),
+        BackupAlarm("Wake", enabled = true, minuteOfDay = 420, weeklySchedule = 0, presetId = "a", vibrate = true),
+      ),
+    )
+    val state = LibraryState(current.presets, current.sounds, listOf(wake, pills), emptySet(), emptyMap())
+    val plan = RestorePlan.of(state, withAlarms, RestoreMode.MERGE, mixesOnly = false)
+    assertEquals(listOf(8 to "Medicine", 7 to "Wake"), plan.alarms.map { it.id to it.label })
+    assertEquals("a", plan.alarms[0].presetId)
+  }
+
+  @Test
   fun replace_deletesWhatTheBackupLacks() {
     val plan = RestorePlan.of(current, backup, RestoreMode.REPLACE, mixesOnly = false)
     assertEquals(listOf("c", "a"), plan.presets.map { it.id })

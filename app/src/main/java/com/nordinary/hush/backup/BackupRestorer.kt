@@ -257,10 +257,17 @@ class BackupRestorer @Inject constructor(
   private class BackupContents(val manifest: BackupManifest, val files: Map<String, File>, val mixesOnly: Boolean)
 
   companion object {
-    const val STAGING_DIRECTORY = "backup_staging"
+    private const val STAGING_DIRECTORY = "backup_staging"
     private const val LOG_TAG = "BackupRestorer"
     private const val SPARE_BYTES = 16L * 1024 * 1024
     private val ZIP_MAGIC = byteArrayOf(0x50, 0x4B, 0x03, 0x04)
+
+    /**
+     * Deletes what a restore left behind when the app ended during it.
+     */
+    fun deleteStaging(context: Context) {
+      File(context.filesDir, STAGING_DIRECTORY).deleteRecursively()
+    }
   }
 }
 

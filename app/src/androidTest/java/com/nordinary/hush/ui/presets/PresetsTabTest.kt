@@ -2,7 +2,9 @@ package com.nordinary.hush.ui.presets
 
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -12,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import com.nordinary.hush.R
 import com.nordinary.hush.models.Preset
 import com.nordinary.hush.repository.PresetRepository
@@ -78,6 +81,19 @@ class PresetsTabTest {
     launchHome(HomeTab.PRESETS).use {
       composeRule.onNode(card("Alpha")).performCustomAccessibilityActionWithLabel(string(R.string.move_down))
       composeRule.waitUntil(5000) { names() == listOf("Beta", "Alpha") }
+    }
+  }
+
+  @Test
+  fun theRenameDialogStaysOpenWhenTheActivityIsRecreated() {
+    launchHome(HomeTab.PRESETS).use { scenario ->
+      composeRule.onNodeWithContentDescription(string(R.string.preset_options, "Alpha")).performClick()
+      composeRule.onNodeWithText(string(R.string.rename)).performClick()
+      composeRule.onNode(hasSetTextAction()).performTextReplacement("Omega")
+      composeRule.onNode(hasSetTextAction()).assertTextContains("Omega")
+      scenario.recreate()
+      composeRule.onNodeWithText(string(R.string.save)).performClick()
+      composeRule.waitUntil(5000) { names().first() == "Omega" }
     }
   }
 

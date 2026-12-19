@@ -25,6 +25,7 @@ import com.nordinary.hush.ui.components.ActionRow
 import com.nordinary.hush.ui.components.RowGroup
 import com.nordinary.hush.ui.components.SwitchRow
 import com.nordinary.hush.ui.presets.PresetPickerSheet
+import java.io.Serializable
 
 /**
  * The switch for playing mixes on connect and the devices that play a mix, one row per device.
@@ -37,8 +38,8 @@ fun AutomationPage(viewModel: AutomationViewModel = hiltViewModel()) {
   val presets by viewModel.presets.collectAsStateWithLifecycle()
   val permission = rememberBluetoothPermission(viewModel::refresh)
   var picking by rememberSaveable { mutableStateOf(false) }
-  var choosing by remember { mutableStateOf<MixChoice?>(null) }
-  var moving by remember { mutableStateOf<Pair<DeviceOption, Preset>?>(null) }
+  var choosing by rememberSaveable { mutableStateOf<MixChoice?>(null) }
+  var moving by rememberSaveable { mutableStateOf<Pair<DeviceOption, Preset>?>(null) }
   LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
 
   val attached = devices.orEmpty().filter { it.presetId != null }
@@ -131,4 +132,4 @@ fun AutomationPage(viewModel: AutomationViewModel = hiltViewModel()) {
 /**
  * A device whose preset is being chosen. [confirmMove] asks before taking the device from the preset it plays.
  */
-private data class MixChoice(val device: DeviceOption, val confirmMove: Boolean)
+private data class MixChoice(val device: DeviceOption, val confirmMove: Boolean) : Serializable

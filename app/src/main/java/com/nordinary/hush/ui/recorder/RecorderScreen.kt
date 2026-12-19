@@ -50,6 +50,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
+import com.nordinary.hush.ext.startAppDetailsSettingsActivity
 import com.nordinary.hush.ui.components.DetailScaffold
 
 @Composable
@@ -143,16 +144,7 @@ fun RecorderScreen(
         val rationale = activity != null &&
           ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
         if (!rationale) {
-          TextButton(
-            onClick = {
-              context.startActivity(
-                Intent(
-                  Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                  Uri.fromParts("package", context.packageName, null),
-                ),
-              )
-            },
-          ) {
+          TextButton(onClick = context::startAppDetailsSettingsActivity) {
             Text(stringResource(R.string.open_app_settings))
           }
         }

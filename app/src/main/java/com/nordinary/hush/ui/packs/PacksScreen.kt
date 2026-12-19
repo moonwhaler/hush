@@ -66,9 +66,9 @@ fun PacksScreen(onBack: () -> Unit, viewModel: PacksViewModel = hiltViewModel())
   val snackbar = LocalSnackbarHostState.current
   val scope = rememberCoroutineScope()
   var addingFromGitHub by rememberSaveable { mutableStateOf(false) }
-  var meteredDownload by remember { mutableStateOf<PackDownload?>(null) }
-  var repoPack by remember { mutableStateOf<RepoPack?>(null) }
-  var removing by remember { mutableStateOf<Pair<InstalledPack, List<String>>?>(null) }
+  var meteredDownload by rememberSaveable { mutableStateOf<PackDownload?>(null) }
+  var repoPack by rememberSaveable { mutableStateOf<RepoPack?>(null) }
+  var removing by rememberSaveable { mutableStateOf<Pair<String, List<String>>?>(null) }
 
   fun install(download: PackDownload) {
     val metered = context.getSystemService<ConnectivityManager>()?.isActiveNetworkMetered == true
@@ -122,7 +122,7 @@ fun PacksScreen(onBack: () -> Unit, viewModel: PacksViewModel = hiltViewModel())
               item.installState != null -> viewModel.cancel(item.key)
 
               item.installed != null -> scope.launch {
-                removing = item.installed to viewModel.presetsUsing(item.installed).map { it.name }
+                removing = item.id to viewModel.presetsUsing(item.installed).map { it.name }
               }
             }
           },
@@ -195,7 +195,8 @@ fun PacksScreen(onBack: () -> Unit, viewModel: PacksViewModel = hiltViewModel())
     )
   }
 
-  removing?.let { (pack, presets) ->
+  removing?.let { (id, presets) ->
+    val pack = items.find { it.id == id }?.installed ?: return@let
     val removed = stringResource(R.string.packs_removed)
     ConfirmDialog(
       title = stringResource(R.string.packs_remove_title, context.getString(pack.pack.nameText)),

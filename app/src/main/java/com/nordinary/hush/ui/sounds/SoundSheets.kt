@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundLibrary
+import com.nordinary.hush.engine.isActive
 import com.nordinary.hush.models.SoundInfo
 import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
@@ -71,7 +73,7 @@ internal fun SoundSheet(
   val scope = rememberCoroutineScope()
   val isUserSound = sound.id.startsWith(SoundLibrary.USER_ID_PREFIX)
   val name = context.getString(sound.name)
-  var deletePresets by remember { mutableStateOf<List<String>?>(null) }
+  var deletePresets by rememberSaveable { mutableStateOf<List<String>?>(null) }
 
   ExpandedSheet(onDismissRequest = onDismiss) {
     Column(
@@ -280,8 +282,17 @@ internal fun SoundTuneSheet(
 internal fun AddSoundsSheet(actions: SoundActions, onImport: () -> Unit, onDismiss: () -> Unit) {
   val sheetState = rememberExpandedSheetState()
   val scope = rememberCoroutineScope()
+  var closing by remember { mutableStateOf(false) }
   fun close(then: () -> Unit) {
-    scope.launch { sheetState.hide() }.invokeOnCompletion {
+    if (closing) return
+    closing = true
+    scope.launch {
+      try {
+        sheetState.hide()
+      } finally {
+        closing = false
+      }
+
       onDismiss()
       then()
     }

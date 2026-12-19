@@ -347,23 +347,24 @@ class SettingsRepository @Inject constructor(
     .filterKeys(prefs::contains)
     .mapValues { (key, type) ->
       when (type) {
-        SettingType.INT -> SettingValue(int = prefs.getInt(key, 0))
-        SettingType.BOOLEAN -> SettingValue(bool = prefs.getBoolean(key, false))
-        SettingType.STRING -> SettingValue(string = prefs.getString(key, null))
+        is SettingType.Number -> SettingValue(int = prefs.getInt(key, 0))
+        SettingType.Flag -> SettingValue(bool = prefs.getBoolean(key, false))
+        SettingType.Text -> SettingValue(string = prefs.getString(key, null))
       }
     }
 
   /**
-   * Applies settings from a backup. Keys that [exportSettings] doesn't write and values of the wrong type are skipped.
+   * Applies settings from a backup. Keys that [exportSettings] doesn't write and values of the wrong type or
+   * out of range are skipped.
    */
   fun importSettings(values: Map<String, SettingValue>) {
     val types = backupKeys()
     prefs.edit {
       values.forEach { (key, value) ->
-        when (types[key]) {
-          SettingType.INT -> value.int?.let { putInt(key, it) }
-          SettingType.BOOLEAN -> value.bool?.let { putBoolean(key, it) }
-          SettingType.STRING -> value.string?.let { putString(key, it) }
+        when (val type = types[key]) {
+          is SettingType.Number -> value.int?.takeIf { it in type.range }?.let { putInt(key, it) }
+          SettingType.Flag -> value.bool?.let { putBoolean(key, it) }
+          SettingType.Text -> value.string?.let { putString(key, it) }
           null -> Unit
         }
       }
@@ -372,22 +373,26 @@ class SettingsRepository @Inject constructor(
 
   private fun backupKeys(): Map<String, SettingType> {
     val resourceKeys = mapOf(
-      R.string.app_theme_key to SettingType.INT,
-      R.string.presets_as_home_screen_key to SettingType.BOOLEAN,
-      R.string.sound_fade_in_duration_key to SettingType.INT,
-      R.string.sound_fade_out_duration_key to SettingType.INT,
-      R.string.ignore_audio_focus_changes_key to SettingType.BOOLEAN,
-      R.string.should_display_sound_icons_key to SettingType.BOOLEAN,
-      R.string.enable_media_buttons_key to SettingType.BOOLEAN,
-      R.string.alarm_snooze_length_key to SettingType.INT,
-      R.string.alarm_ringer_max_duration_key to SettingType.INT,
-      R.string.alarm_gradually_increase_volume_key to SettingType.INT,
+      R.string.app_theme_key to SettingType.Number(APP_THEME_LIGHT..APP_THEME_SYSTEM_DEFAULT),
+      R.string.presets_as_home_screen_key to SettingType.Flag,
+      R.string.sound_fade_in_duration_key to SettingType.Number(FADE_SECONDS),
+      R.string.sound_fade_out_duration_key to SettingType.Number(FADE_SECONDS),
+      R.string.ignore_audio_focus_changes_key to SettingType.Flag,
+      R.string.should_display_sound_icons_key to SettingType.Flag,
+      R.string.enable_media_buttons_key to SettingType.Flag,
+      R.string.alarm_snooze_length_key to SettingType.Number(ALARM_MINUTES),
+      R.string.alarm_ringer_max_duration_key to SettingType.Number(ALARM_MINUTES),
+      R.string.alarm_gradually_increase_volume_key to SettingType.Number(ALARM_RAMP_MINUTES),
     )
 
     return resourceKeys.mapKeys { context.getString(it.key) } + BACKUP_KEYS
   }
 
-  private enum class SettingType { INT, BOOLEAN, STRING }
+  private sealed interface SettingType {
+    class Number(val range: IntRange) : SettingType
+    data object Flag : SettingType
+    data object Text : SettingType
+  }
 
   fun collapsedGroupsFlow(): Flow<Set<String>> {
     return prefs.keyFlow(KEY_COLLAPSED_GROUPS).map { prefs.getStringSet(KEY_COLLAPSED_GROUPS, null).orEmpty().toSet() }
@@ -493,6 +498,11 @@ class SettingsRepository @Inject constructor(
   enum class HomeTab { SOUNDS, PRESETS, ALARMS }
 
   companion object {
+    internal val FADE_SECONDS = 0..30
+    internal val ALARM_MINUTES = 1..60
+    internal val ALARM_RAMP_MINUTES = 0..30
+    private const val MINUTES_PER_DAY = 24 * 60
+
     internal const val APP_THEME_LIGHT = 0
     internal const val APP_THEME_DARK = 1
     internal const val APP_THEME_SYSTEM_DEFAULT = 2
@@ -519,21 +529,21 @@ class SettingsRepository @Inject constructor(
     private const val KEY_TIMER_RING_USED = "timer_ring_used"
 
     private val BACKUP_KEYS = mapOf(
-      KEY_COLOR_SOURCE to SettingType.STRING,
-      KEY_PALETTE to SettingType.STRING,
-      KEY_CUSTOM_PRIMARY to SettingType.INT,
-      KEY_CUSTOM_SECONDARY to SettingType.INT,
-      KEY_PURE_BLACK to SettingType.BOOLEAN,
-      KEY_CONTRAST to SettingType.INT,
-      KEY_NIGHT_WINDOW to SettingType.BOOLEAN,
-      KEY_NIGHT_START to SettingType.INT,
-      KEY_NIGHT_END to SettingType.INT,
-      KEY_ATMOSPHERE to SettingType.BOOLEAN,
-      KEY_SKY_MOTION to SettingType.BOOLEAN,
-      KEY_SKY_FOLLOWS_TIME to SettingType.BOOLEAN,
-      KEY_START_TAB to SettingType.STRING,
-      KEY_INTRO to SettingType.BOOLEAN,
-      KEY_PLAY_ON_CONNECT to SettingType.BOOLEAN,
+      KEY_COLOR_SOURCE to SettingType.Text,
+      KEY_PALETTE to SettingType.Text,
+      KEY_CUSTOM_PRIMARY to SettingType.Number(Int.MIN_VALUE..Int.MAX_VALUE),
+      KEY_CUSTOM_SECONDARY to SettingType.Number(Int.MIN_VALUE..Int.MAX_VALUE),
+      KEY_PURE_BLACK to SettingType.Flag,
+      KEY_CONTRAST to SettingType.Number(Contrast.entries.indices),
+      KEY_NIGHT_WINDOW to SettingType.Flag,
+      KEY_NIGHT_START to SettingType.Number(0 until MINUTES_PER_DAY),
+      KEY_NIGHT_END to SettingType.Number(0 until MINUTES_PER_DAY),
+      KEY_ATMOSPHERE to SettingType.Flag,
+      KEY_SKY_MOTION to SettingType.Flag,
+      KEY_SKY_FOLLOWS_TIME to SettingType.Flag,
+      KEY_START_TAB to SettingType.Text,
+      KEY_INTRO to SettingType.Flag,
+      KEY_PLAY_ON_CONNECT to SettingType.Flag,
     )
 
     private const val COLOR_SOURCE_WALLPAPER = "wallpaper"

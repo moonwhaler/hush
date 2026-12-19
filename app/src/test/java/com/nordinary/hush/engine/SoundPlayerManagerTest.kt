@@ -512,6 +512,48 @@ class SoundPlayerManagerTest {
     assertTrue("test-sound-id-2" in manager.getCurrentMix().volumes)
   }
 
+  @Test
+  fun resume_withoutSoundsStaysStopped() {
+    manager.resume()
+    assertEquals(SoundPlayerManager.State.STOPPED, manager.state)
+    verify(exactly = 0) { focusManagerMock.requestFocus() }
+  }
+
+  @Test
+  fun pause_releasesTheAudioFocus() {
+    manager.playSound("test-sound-id-1")
+    val soundPlayer = fakeSoundPlayerFactory.builtInstances.getValue("test-sound-id-1")
+    soundPlayer.setStateTo(SoundPlayer.State.PLAYING)
+    manager.pause(false)
+    verify(exactly = 0) { focusManagerMock.abandonFocus() }
+
+    soundPlayer.setStateTo(SoundPlayer.State.PAUSED)
+    verify { focusManagerMock.abandonFocus() }
+  }
+
+  @Test
+  fun audioFocusLoss_keepsWaitingForTheFocusWhenItIsTransient() {
+    manager.playSound("test-sound-id-1")
+    getAudioFocusListener().onAudioFocusLost(true)
+    assertEquals(SoundPlayerManager.State.PAUSED, manager.state)
+    verify(exactly = 0) { focusManagerMock.abandonFocus() }
+  }
+
+  @Test
+  fun audioFocusLoss_whileFadingOutEndsThePlayback() {
+    manager.playSound("test-sound-id-1")
+    manager.pause(false)
+    getAudioFocusListener().onAudioFocusLost(true)
+    assertEquals(SoundPlayerManager.State.PAUSED, manager.state)
+    getAudioFocusListener().onAudioFocusGained()
+    assertEquals(SoundPlayerManager.State.PAUSED, manager.state)
+
+    manager.resume()
+    manager.stop(false)
+    getAudioFocusListener().onAudioFocusLost(true)
+    assertEquals(SoundPlayerManager.State.STOPPED, manager.state)
+  }
+
   private fun getAudioFocusListener(): AudioFocusManager.Listener {
     val focusManagerListenerSlot = slot<AudioFocusManager.Listener>()
     verify { focusManagerMock.setListener(capture(focusManagerListenerSlot)) }

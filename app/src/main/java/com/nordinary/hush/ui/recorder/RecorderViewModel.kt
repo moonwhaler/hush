@@ -6,6 +6,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nordinary.hush.useraudio.MicRecorder
+import com.nordinary.hush.useraudio.TransientAudioFocus
 import com.nordinary.hush.useraudio.WavFormat
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -29,6 +30,7 @@ class RecorderViewModel @Inject constructor(
 
   private val file = userSoundSource(context, sessionId)
   private val recorder = MicRecorder(context)
+  private val audioFocus = TransientAudioFocus(context, onLost = {})
   private var job: Job? = null
 
   /**
@@ -50,6 +52,7 @@ class RecorderViewModel @Inject constructor(
   fun start() {
     if (job != null) return
     stateFlow.value = State.RECORDING
+    audioFocus.request()
     job = viewModelScope.launch {
       try {
         recorder.record(file, MAX_SECONDS * MicRecorder.SAMPLE_RATE) { level, frames ->
@@ -66,6 +69,7 @@ class RecorderViewModel @Inject constructor(
         stateFlow.value = State.FAILED
       } finally {
         job = null
+        audioFocus.abandon()
         levelFlow.value = 0F
       }
     }

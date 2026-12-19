@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.Serializable
 import javax.inject.Inject
 
 @HiltViewModel
@@ -93,5 +94,5 @@ class AutomationViewModel @Inject constructor(
     val presetId: String?,
     val presetName: String?,
     val notPaired: Boolean,
-  )
+  ) : Serializable
 }

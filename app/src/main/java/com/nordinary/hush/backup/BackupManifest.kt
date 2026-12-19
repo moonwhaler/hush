@@ -52,7 +52,7 @@ data class BackupManifest(
     sounds.forEach { sound ->
       check(USER_SOUND_ID.matches(sound.id)) { "sound id ${sound.id}" }
       check(sound.frames in 1..MAX_FRAMES) { "frames of ${sound.id}" }
-      check(sound.crossfadeFrames in 0 until sound.frames) { "crossfade of ${sound.id}" }
+      check(sound.crossfadeFrames in 0..sound.frames / 2) { "crossfade of ${sound.id}" }
       check(sound.size > 0 && (sound.originalSize ?: 1) > 0) { "file size of ${sound.id}" }
     }
 

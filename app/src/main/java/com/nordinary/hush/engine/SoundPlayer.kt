@@ -160,3 +160,10 @@ abstract class SoundPlayer {
     fun buildPlayer(soundId: String): SoundPlayer?
   }
 }
+
+/**
+ * Whether the sound plays or is about to, or is paused.
+ */
+fun SoundPlayer.State?.isActive(): Boolean {
+  return this != null && this != SoundPlayer.State.STOPPED && this != SoundPlayer.State.STOPPING
+}

@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamicColorScheme
 import com.nordinary.hush.R
+import com.nordinary.hush.ui.components.rememberMinuteOfDay
 import kotlinx.coroutines.delay
 import java.time.LocalTime
 
@@ -33,7 +34,7 @@ fun HushTheme(appearance: Appearance, content: @Composable () -> Unit) {
   val dark = isDarkTheme(appearance)
   val scheme = rememberColorScheme(appearance, dark)
   val followsTime = appearance.atmosphere && appearance.skyFollowsTime && appearance.contrast != Contrast.HIGH
-  val minuteOfDay by rememberMinuteOfDay(running = followsTime)
+  val minuteOfDay = rememberMinuteOfDay(running = followsTime)
   val moment = if (followsTime) skyMoment(minuteOfDay) else null
   val sky = remember(scheme, appearance.atmosphere, appearance.contrast, dark, moment) {
     if (appearance.atmosphere) skyColors(scheme, dark, appearance.pureBlack, appearance.contrast, moment) else null
@@ -90,19 +91,8 @@ private val SkyTypography = Typography().run {
 
 @Composable
 fun isDarkTheme(appearance: Appearance): Boolean {
-  val minuteOfDay by rememberMinuteOfDay(running = appearance.nightWindow.enabled)
+  val minuteOfDay = rememberMinuteOfDay(running = appearance.nightWindow.enabled)
   return appearance.isDark(isSystemInDarkTheme(), minuteOfDay)
-}
-
-/**
- * The minute of the day, moving on at each full minute while [running].
- */
-@Composable
-private fun rememberMinuteOfDay(running: Boolean): State<Int> = produceState(currentMinuteOfDay(), running) {
-  while (running) {
-    value = currentMinuteOfDay()
-    delay((60 - LocalTime.now().second) * 1000L)
-  }
 }
 
 @Composable
@@ -179,5 +169,3 @@ internal fun ColorScheme.toPureBlack(): ColorScheme {
     surfaceContainerHighest = darker(surfaceContainerHighest),
   )
 }
-
-private fun currentMinuteOfDay(): Int = LocalTime.now().let { it.hour * 60 + it.minute }

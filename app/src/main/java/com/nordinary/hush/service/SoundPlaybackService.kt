@@ -45,10 +45,12 @@ import com.nordinary.hush.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -146,6 +148,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   /** The main volume to return to when the ringing alarm ends, or `null` while no alarm rings. */
   private var volumeBeforeAlarm: Float? = null
   private var alarmVolumeJob: Job? = null
+  private var fadePreviewJob: Job? = null
 
   private val wakeLock: PowerManager.WakeLock by lazy {
     requireNotNull(getSystemService<PowerManager>())
@@ -156,7 +159,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   private val mediaSessionCallback = object : SoundPlaybackMediaSession.Callback {
     override fun onPlay() = soundPlayerManager.resume()
     override fun onStop() = soundPlayerManager.stop(false)
-    override fun onPause() = soundPlayerManager.pause(false)
+    override fun onPause() = pause(false)
     override fun onSkipToPrevious() = skipPreset(PRESET_SKIP_DIRECTION_PREV)
     override fun onSkipToNext() = skipPreset(PRESET_SKIP_DIRECTION_NEXT)
     override fun onSetVolume(volume: Float) = soundPlayerManager.setVolume(volume)
@@ -167,7 +170,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
         if (volumeBeforeAlarm != null) return // a ringing alarm moves to the speaker
         Log.d(LOG_TAG, "onReceive: becoming noisy, immediately pausing playback")
-        soundPlayerManager.pause(true)
+        pause(true)
       }
     }
   }
@@ -221,6 +224,10 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // Android 15 and later grant the audio focus in the background only to a foreground service.
+    val startsForeground = intent?.action in FOREGROUND_ACTIONS
+    if (startsForeground) notificationManager.enterForeground()
+
     when (intent?.action) {
       ACTION_PLAY_SOUND -> {
         val state = soundPlayerManagerStateFlow.value
@@ -234,9 +241,9 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
 
       ACTION_RESUME -> soundPlayerManager.resume()
 
-      ACTION_PAUSE -> soundPlayerManager.pause(
-        intent.getBooleanExtra(INTENT_EXTRA_SKIP_FADE_TRANSITION, false),
-      )
+      ACTION_PAUSE -> pause(intent.getBooleanExtra(INTENT_EXTRA_SKIP_FADE_TRANSITION, false))
+
+      ACTION_PREVIEW_FADES -> previewFades()
 
       ACTION_STOP -> soundPlayerManager.stop(false)
 
@@ -301,7 +308,29 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
       }
     }
 
+    if (startsForeground && soundPlayerManager.state == SoundPlayerManager.State.STOPPED) {
+      notificationManager.setState(SoundPlayerManager.State.STOPPED)
+    }
+
     return super.onStartCommand(intent, flags, startId)
+  }
+
+  private fun pause(immediate: Boolean) {
+    fadePreviewJob?.cancel()
+    soundPlayerManager.pause(immediate)
+  }
+
+  /**
+   * Fades the playing mix out and back in, unless something else pauses, stops or resumes it meanwhile.
+   */
+  private fun previewFades() {
+    if (soundPlayerManager.state != SoundPlayerManager.State.PLAYING) return
+    pause(false)
+    fadePreviewJob = lifecycleScope.launch {
+      soundPlayerManagerStateFlow.first { it != SoundPlayerManager.State.PAUSING }
+      delay(FADE_PREVIEW_GAP)
+      if (soundPlayerManager.state == SoundPlayerManager.State.PAUSED) soundPlayerManager.resume()
+    }
   }
 
   /**
@@ -338,7 +367,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   private fun scheduleStop(atMillis: Long) {
     handler.removeCallbacksAndMessages(STOP_CALLBACK_TOKEN)
     handler.postDelayed(atMillis - System.currentTimeMillis(), STOP_CALLBACK_TOKEN) {
-      soundPlayerManager.pause(false)
+      pause(false)
       prefs.edit { removeStopSchedule() }
     }
   }
@@ -438,23 +467,34 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
   private fun skipPreset(direction: Int) {
     val current = playingPresetFlow.value?.preset ?: return
     lifecycleScope.launch {
-      val nextPreset = if (direction < 0) {
-        presetRepository.getPreviousPreset(current)
-      } else {
-        presetRepository.getNextPreset(current)
-      }
-
-      if (nextPreset == null) {
-        return@launch
-      }
-
+      val nextPreset = findPlayablePreset(current, direction) ?: return@launch
       originIdFlow.value = nextPreset.id
       soundPlayerManager.playPreset(nextPreset.mix)
     }
   }
 
+  /**
+   * @return the nearest preset in [direction] from [current] that has playable sounds, with only those, or `null`.
+   */
+  private suspend fun findPlayablePreset(current: Preset, direction: Int): Preset? {
+    val seen = mutableSetOf<String>()
+    var preset = current
+    while (seen.add(preset.id)) {
+      preset = if (direction < 0) {
+        presetRepository.getPreviousPreset(preset)
+      } else {
+        presetRepository.getNextPreset(preset)
+      } ?: return null
+
+      soundLibrary.mayPlay(preset)?.let { return it }
+    }
+
+    return null
+  }
+
   companion object {
     private const val LOG_TAG = "SoundPlaybackService"
+    private val FADE_PREVIEW_GAP = 600.milliseconds
     private const val WAKELOCK_TIMEOUT = 24 * 60 * 60 * 1000L
     private const val STOP_CALLBACK_TOKEN = "stopCallback"
     private const val IDLE_TIMEOUT_CALLBACK_TOKEN = "idleTimeoutCallback"
@@ -469,6 +509,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private const val ACTION_PLAY_SOUND = "playSound"
     private const val ACTION_STOP_SOUND = "stopSound"
     private const val ACTION_PAUSE = "pause"
+    private const val ACTION_PREVIEW_FADES = "previewFades"
     private const val ACTION_RESUME = "resume"
     private const val ACTION_STOP = "stop"
     private const val ACTION_PLAY_PRESET = "playPreset"
@@ -483,6 +524,16 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private const val ACTION_SET_SOUND_MUTED = "setSoundMuted"
     private const val ACTION_SET_SOUND_SPEED = "setSoundSpeed"
     private const val ACTION_SAVE_CURRENT_PRESET = "saveCurrentPreset"
+
+    /** The commands that can start the playback, sent as foreground service starts. */
+    private val FOREGROUND_ACTIONS = setOf(
+      ACTION_PLAY_SOUND,
+      ACTION_RESUME,
+      ACTION_PLAY_PRESET,
+      ACTION_PLAY_PRESET_UNLESS_PLAYING,
+      ACTION_START_ALARM,
+      ACTION_SKIP_PRESET,
+    )
 
     private const val INTENT_EXTRA_SOUND_ID = "soundId"
     private const val INTENT_EXTRA_PRESET = "preset"
@@ -502,21 +553,21 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * Returns a [PendingIntent] that sends [ACTION_RESUME] command to the [SoundPlaybackService].
      */
     private fun buildResumeActionPendingIntent(context: Context): PendingIntent {
-      return buildPendingIntent(context, 0x3A, true) { action = ACTION_RESUME }
+      return buildPendingIntent(context, 0x3A) { action = ACTION_RESUME }
     }
 
     /**
      * Returns a [PendingIntent] that sends [ACTION_PAUSE] command to the [SoundPlaybackService].
      */
     private fun buildPauseActionPendingIntent(context: Context): PendingIntent {
-      return buildPendingIntent(context, 0x3B, false) { action = ACTION_PAUSE }
+      return buildPendingIntent(context, 0x3B) { action = ACTION_PAUSE }
     }
 
     /**
      * Returns a [PendingIntent] that sends [ACTION_STOP] command to the [SoundPlaybackService].
      */
     private fun buildStopActionPendingIntent(context: Context): PendingIntent {
-      return buildPendingIntent(context, 0x3C, false) { action = ACTION_STOP }
+      return buildPendingIntent(context, 0x3C) { action = ACTION_STOP }
     }
 
     /**
@@ -524,7 +575,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * [PRESET_SKIP_DIRECTION_PREV] to the [SoundPlaybackService].
      */
     private fun buildSkipToPrevPresetActionPendingIntent(context: Context): PendingIntent {
-      return buildPendingIntent(context, 0x3E, true) {
+      return buildPendingIntent(context, 0x3E) {
         action = ACTION_SKIP_PRESET
         putExtra(INTENT_EXTRA_PRESET_SKIP_DIRECTION, PRESET_SKIP_DIRECTION_PREV)
       }
@@ -535,7 +586,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * [PRESET_SKIP_DIRECTION_NEXT] to the [SoundPlaybackService].
      */
     private fun buildSkipToNextPresetActionPendingIntent(context: Context): PendingIntent {
-      return buildPendingIntent(context, 0x3F, true) {
+      return buildPendingIntent(context, 0x3F) {
         action = ACTION_SKIP_PRESET
         putExtra(INTENT_EXTRA_PRESET_SKIP_DIRECTION, PRESET_SKIP_DIRECTION_NEXT)
       }
@@ -544,14 +595,13 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
     private inline fun buildPendingIntent(
       context: Context,
       requestCode: Int,
-      foreground: Boolean,
       intentBuilder: Intent.() -> Unit,
     ): PendingIntent {
       val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
       val intent = Intent(context, SoundPlaybackService::class.java)
       intentBuilder.invoke(intent)
-      return if (foreground) {
+      return if (intent.action in FOREGROUND_ACTIONS) {
         PendingIntent.getForegroundService(context, requestCode, intent, piFlags)
       } else {
         PendingIntent.getService(context, requestCode, intent, piFlags)
@@ -592,7 +642,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
         return
       }
 
-      commandSoundPlaybackService(true) {
+      commandSoundPlaybackService {
         action = ACTION_PLAY_SOUND
         putExtra(INTENT_EXTRA_SOUND_ID, soundId)
       }
@@ -602,7 +652,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * Sends the start command to the service with [ACTION_STOP_SOUND].
      */
     fun stopSound(soundId: String) {
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_STOP_SOUND
         putExtra(INTENT_EXTRA_SOUND_ID, soundId)
       }
@@ -613,7 +663,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      */
     fun setVolume(volume: Float) {
       require(volume in 0F..1F) { "volume must be in range [0, 1], got: $volume" }
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_SET_VOLUME
         putExtra(INTENT_EXTRA_VOLUME, volume)
       }
@@ -624,7 +674,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      */
     fun setSoundVolume(soundId: String, volume: Float) {
       require(volume in 0F..1F) { "volume must be in range [0, 1], got: $volume" }
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_SET_SOUND_VOLUME
         putExtra(INTENT_EXTRA_SOUND_ID, soundId)
         putExtra(INTENT_EXTRA_VOLUME, volume)
@@ -636,7 +686,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * of the sound's natural pace.
      */
     fun setSoundSpeed(soundId: String, percent: Int) {
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_SET_SOUND_SPEED
         putExtra(INTENT_EXTRA_SOUND_ID, soundId)
         putExtra(INTENT_EXTRA_SPEED, percent)
@@ -647,7 +697,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * Sends the start command to the service with [ACTION_SET_SOUND_MUTED].
      */
     fun setSoundMuted(soundId: String, muted: Boolean) {
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_SET_SOUND_MUTED
         putExtra(INTENT_EXTRA_SOUND_ID, soundId)
         putExtra(INTENT_EXTRA_MUTED, muted)
@@ -658,43 +708,54 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * Sends the start command to the service with [ACTION_PAUSE].
      */
     fun pause(skipFadeTransition: Boolean = false) {
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_PAUSE
         putExtra(INTENT_EXTRA_SKIP_FADE_TRANSITION, skipFadeTransition)
       }
     }
 
     /**
+     * Sends the start command to the service with [ACTION_PREVIEW_FADES].
+     */
+    fun previewFades() {
+      commandSoundPlaybackService { action = ACTION_PREVIEW_FADES }
+    }
+
+    /**
      * Sends the start command to the service with [ACTION_RESUME].
      */
     fun resume() {
-      commandSoundPlaybackService(true) { action = ACTION_RESUME }
+      commandSoundPlaybackService { action = ACTION_RESUME }
     }
 
     /**
      * Sends the start command to the service with [ACTION_STOP].
      */
     fun stop() {
-      commandSoundPlaybackService(false) { action = ACTION_STOP }
+      commandSoundPlaybackService { action = ACTION_STOP }
     }
 
     /**
      * Sends the start command to the service with [ACTION_PLAY_PRESET]. Sounds of the [preset]
      * that don't exist are left out, and nothing is sent if none remain.
+     *
+     * @return whether the preset has sounds that may play.
      */
-    fun playPreset(preset: Preset) = sendPreset(preset, ACTION_PLAY_PRESET)
+    fun playPreset(preset: Preset): Boolean = sendPreset(preset, ACTION_PLAY_PRESET)
 
     /**
      * Like [playPreset], but leaves a playing mix alone.
      */
-    fun playPresetUnlessPlaying(preset: Preset) = sendPreset(preset, ACTION_PLAY_PRESET_UNLESS_PLAYING)
+    fun playPresetUnlessPlaying(preset: Preset) {
+      sendPreset(preset, ACTION_PLAY_PRESET_UNLESS_PLAYING)
+    }
 
     /**
      * Sends the start command to the service with [ACTION_START_ALARM]. The [preset] plays like in [playPreset], with
      * the main volume rising to its maximum over [ramp], until [stopAlarm].
      */
-    fun startAlarm(preset: Preset, ramp: Duration) = sendPreset(preset, ACTION_START_ALARM) {
-      putExtra(INTENT_EXTRA_RAMP_MILLIS, ramp.inWholeMilliseconds)
+    fun startAlarm(preset: Preset, ramp: Duration) {
+      sendPreset(preset, ACTION_START_ALARM) { putExtra(INTENT_EXTRA_RAMP_MILLIS, ramp.inWholeMilliseconds) }
     }
 
     /**
@@ -702,21 +763,23 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * returns to its level before the alarm.
      */
     fun stopAlarm() {
-      commandSoundPlaybackService(false) { action = ACTION_STOP_ALARM }
+      commandSoundPlaybackService { action = ACTION_STOP_ALARM }
     }
 
-    private fun sendPreset(preset: Preset, presetAction: String, putExtras: Intent.() -> Unit = {}) {
+    private fun sendPreset(preset: Preset, presetAction: String, putExtras: Intent.() -> Unit = {}): Boolean {
       val playable = soundLibrary.mayPlay(preset)
       if (playable == null) {
         Log.w(LOG_TAG, "sendPreset: preset ${preset.id} has no playable sounds")
-        return
+        return false
       }
 
-      commandSoundPlaybackService(true) {
+      commandSoundPlaybackService {
         action = presetAction
         putExtra(INTENT_EXTRA_PRESET, playable)
         putExtras()
       }
+
+      return true
     }
 
     /**
@@ -730,7 +793,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
         putLong(PREF_SCHEDULED_STOP_MILLIS, atMillis)
         if (!extend || !prefs.contains(PREF_SCHEDULED_STOP_START_MILLIS)) putLong(PREF_SCHEDULED_STOP_START_MILLIS, now)
       }
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_SCHEDULE_STOP
         putExtra(INTENT_EXTRA_SCHEDULED_STOP_AT_MILLIS, atMillis)
       }
@@ -741,7 +804,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      */
     fun clearStopSchedule() {
       prefs.edit { removeStopSchedule() }
-      commandSoundPlaybackService(false) { action = ACTION_CLEAR_STOP_SCHEDULE }
+      commandSoundPlaybackService { action = ACTION_CLEAR_STOP_SCHEDULE }
     }
 
     /**
@@ -772,7 +835,7 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
      * Sends the start command to the service with [ACTION_SAVE_CURRENT_PRESET].
      */
     fun saveCurrentPreset(presetName: String) {
-      commandSoundPlaybackService(false) {
+      commandSoundPlaybackService {
         action = ACTION_SAVE_CURRENT_PRESET
         putExtra(INTENT_EXTRA_PRESET_NAME, presetName)
       }
@@ -862,13 +925,10 @@ class SoundPlaybackService : LifecycleService(), SoundPlayerManager.Listener {
         binder.playingPresetFlow.map { it?.changed == true }
       }
 
-    private inline fun commandSoundPlaybackService(
-      foreground: Boolean,
-      intentBuilder: Intent.() -> Unit,
-    ) {
+    private inline fun commandSoundPlaybackService(intentBuilder: Intent.() -> Unit) {
       val intent = Intent(context, SoundPlaybackService::class.java)
       intentBuilder.invoke(intent)
-      if (foreground) {
+      if (intent.action in FOREGROUND_ACTIONS) {
         ContextCompat.startForegroundService(context, intent)
       } else {
         try {

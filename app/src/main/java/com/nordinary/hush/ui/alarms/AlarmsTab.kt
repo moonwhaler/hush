@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -60,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +75,8 @@ import com.nordinary.hush.models.Alarm
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.components.TextInputDialog
 import com.nordinary.hush.ui.components.TimeDialog
+import com.nordinary.hush.ui.components.currentMinuteOfDay
+import com.nordinary.hush.ui.components.rememberNow
 import com.nordinary.hush.ui.presets.PresetPickerSheet
 import com.nordinary.hush.ui.theme.glassOr
 import kotlinx.coroutines.delay
@@ -83,11 +87,12 @@ import java.util.Calendar
 
 /**
  * The alarms as cards ordered by time of day. A card expands to its label, repeat days, preset, vibration and delete;
- * [focusedAlarmId] expands and scrolls to that alarm.
+ * [focusedAlarmId] expands and scrolls to that alarm, then [onAlarmFocused] runs.
  */
 @Composable
 fun AlarmsTab(
   focusedAlarmId: Int?,
+  onAlarmFocused: () -> Unit,
   contentPadding: PaddingValues,
   modifier: Modifier = Modifier,
   viewModel: AlarmsViewModel = hiltViewModel(),
@@ -101,7 +106,7 @@ fun AlarmsTab(
   val scope = rememberCoroutineScope()
   val listState = rememberLazyListState()
   val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
-  val now = rememberMinuteTicker()
+  val now by rememberNow()
   var showRationale by rememberSaveable { mutableStateOf(false) }
   var pickingTimeFor by rememberSaveable { mutableStateOf<Int?>(null) }
   var editingLabelOf by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -150,11 +155,12 @@ fun AlarmsTab(
   }
 
   val loaded = alarms ?: return
-  LaunchedEffect(focusedAlarmId, loaded.isNotEmpty()) {
+  LaunchedEffect(focusedAlarmId, loaded.any { it.id == focusedAlarmId }) {
     val index = loaded.indexOfFirst { it.id == focusedAlarmId }
     if (index < 0) return@LaunchedEffect
     viewModel.setExpanded(focusedAlarmId)
     listState.animateScrollToItem(index)
+    onAlarmFocused()
   }
 
   Box(modifier.fillMaxSize()) {
@@ -367,7 +373,7 @@ private fun AlarmCard(
             leadingContent = { Icon(painterResource(R.drawable.sym_vibration), contentDescription = null) },
             trailingContent = { Switch(checked = alarm.vibrate, onCheckedChange = null) },
             colors = itemColors,
-            modifier = Modifier.clickable { onChange(alarm.copy(vibrate = !alarm.vibrate)) },
+            modifier = Modifier.toggleable(alarm.vibrate, role = Role.Switch) { onChange(alarm.copy(vibrate = it)) },
           ) { Text(stringResource(R.string.vibrate)) }
 
           ListItem(
@@ -453,32 +459,11 @@ private fun EmptyAlarms(modifier: Modifier = Modifier) {
   }
 }
 
-/**
- * The current time in milliseconds, updated at the start of every minute.
- */
-@Composable
-private fun rememberMinuteTicker(): Long {
-  var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(Unit) {
-    while (true) {
-      delay(MINUTE_MILLIS - now % MINUTE_MILLIS)
-      now = System.currentTimeMillis()
-    }
-  }
-
-  return now
-}
-
 private fun Alarm.timeOfDayMillis(): Long {
   return Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, minuteOfDay / 60)
     set(Calendar.MINUTE, minuteOfDay % 60)
   }.timeInMillis
-}
-
-private fun currentMinuteOfDay(): Int {
-  val calendar = Calendar.getInstance()
-  return calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
 }
 
 /**

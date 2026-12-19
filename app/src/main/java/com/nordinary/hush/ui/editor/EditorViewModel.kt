@@ -27,6 +27,7 @@ import com.nordinary.hush.useraudio.OpusFileWriter
 import com.nordinary.hush.useraudio.OriginalAudio
 import com.nordinary.hush.useraudio.RangeDecoder
 import com.nordinary.hush.useraudio.SeamQuality
+import com.nordinary.hush.useraudio.TransientAudioFocus
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -34,6 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +44,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -65,6 +68,7 @@ class EditorViewModel @Inject constructor(
   private val args = savedStateHandle.toRoute<EditorRoute>()
   private val source = userSoundSource(context, args.sessionId)
   private val preview = LoopPreview(context)
+  private val audioFocus = TransientAudioFocus(context, onLost = ::stopPreview)
   private val aligner = DecodedSeamAligner(source)
   private var scan: AudioScan? = null
   private var search: LoopSearch? = null
@@ -111,8 +115,8 @@ class EditorViewModel @Inject constructor(
   val quality: StateFlow<SeamQuality?> = rangeFlow.map { range -> range?.let { search?.quality(it) } }
     .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-  private val messagesFlow = MutableSharedFlow<Int>(extraBufferCapacity = 1)
-  val messages: SharedFlow<Int> = messagesFlow
+  private val _messages = Channel<Int>(Channel.BUFFERED)
+  val messages = _messages.receiveAsFlow()
 
   val isEditing: Boolean = args.soundId != null
 
@@ -197,8 +201,8 @@ class EditorViewModel @Inject constructor(
    */
   fun explainQuality() {
     when (quality.value) {
-      SeamQuality.VOLUME_CHANGES -> messagesFlow.tryEmit(R.string.user_sound_seam_volume_hint)
-      SeamQuality.SOUND_CHANGES -> messagesFlow.tryEmit(R.string.user_sound_seam_sound_hint)
+      SeamQuality.VOLUME_CHANGES -> _messages.trySend(R.string.user_sound_seam_volume_hint)
+      SeamQuality.SOUND_CHANGES -> _messages.trySend(R.string.user_sound_seam_sound_hint)
       else -> Unit
     }
   }
@@ -216,22 +220,22 @@ class EditorViewModel @Inject constructor(
    */
   private fun startPreview(stopAfter: Duration?) {
     val range = rangeFlow.value ?: return
-    stopPreview()
+    previewJob?.cancel()
+    audioFocus.request()
     isPreviewingFlow.value = true
     previewJob = viewModelScope.launch {
       try {
-        preview.play(decode(range), frames(range.crossfade), PREVIEW_LEAD_IN) { isPreviewingFlow.value = false }
+        preview.play(decode(range), frames(range.crossfade), PREVIEW_LEAD_IN, onFailure = ::stopPreview)
         if (stopAfter != null) {
           delay(stopAfter)
-          preview.stop()
-          isPreviewingFlow.value = false
+          stopPreview()
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.w(LOG_TAG, "togglePreview: failed to decode the loop", e)
-        isPreviewingFlow.value = false
-        messagesFlow.tryEmit(R.string.user_sound_preview_failed)
+        Log.w(LOG_TAG, "startPreview: failed to decode the loop", e)
+        stopPreview()
+        _messages.trySend(R.string.user_sound_preview_failed)
       }
     }
   }
@@ -280,7 +284,7 @@ class EditorViewModel @Inject constructor(
       Log.w(LOG_TAG, "store: failed to save the sound", e)
       stateFlow.value = State.Ready(scan)
       if (viewModelScope.isActive) {
-        messagesFlow.tryEmit(R.string.user_sound_save_failed)
+        _messages.trySend(R.string.user_sound_save_failed)
       } else {
         source.delete()
         Toast.makeText(context, R.string.user_sound_save_failed, Toast.LENGTH_LONG).show()
@@ -303,13 +307,13 @@ class EditorViewModel @Inject constructor(
         if (found.isNotEmpty()) {
           applyCandidate(playSeam)
         } else if (playSeam) {
-          messagesFlow.tryEmit(R.string.user_sound_find_loop_none)
+          _messages.trySend(R.string.user_sound_find_loop_none)
         }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         Log.w(LOG_TAG, "find: failed to read the audio", e)
-        if (playSeam) messagesFlow.tryEmit(R.string.user_sound_find_loop_failed)
+        if (playSeam) _messages.trySend(R.string.user_sound_find_loop_failed)
       } finally {
         isFindingFlow.value = false
       }
@@ -319,10 +323,9 @@ class EditorViewModel @Inject constructor(
   private fun applyCandidate(playSeam: Boolean) {
     val range = candidates[candidateIndex]
     crossfade = range.crossfade
-    stopPreview()
     appliedFlow.value = range
     changeRange(range)
-    if (playSeam) startPreview(stopAfter = PREVIEW_LEAD_IN + SEAM_TAIL)
+    if (playSeam) startPreview(stopAfter = PREVIEW_LEAD_IN + SEAM_TAIL) else stopPreview()
   }
 
   private fun isFound(range: LoopRange?, applied: LoopRange?): Boolean = range != null && range == applied
@@ -333,6 +336,7 @@ class EditorViewModel @Inject constructor(
   }
 
   override fun onCleared() {
+    stopPreview()
     preview.release()
     if (!isSaving(stateFlow.value)) source.delete()
   }
@@ -392,9 +396,10 @@ class EditorViewModel @Inject constructor(
     savedStateHandle[KEY_RANGE] = doubleArrayOf(range.start, range.end, range.crossfade)
   }
 
-  private fun stopPreview() {
+  fun stopPreview() {
     previewJob?.cancel()
     preview.stop()
+    audioFocus.abandon()
     isPreviewingFlow.value = false
   }
 

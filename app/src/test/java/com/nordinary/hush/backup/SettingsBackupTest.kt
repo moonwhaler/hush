@@ -63,4 +63,19 @@ class SettingsBackupTest {
     assertFalse(prefs.contains("contrast"))
     assertFalse(prefs.contains(context.getString(R.string.freesound_api_key_key)))
   }
+
+  @Test
+  fun importSettings_skipsNumbersOutOfRange() {
+    val snoozeKey = context.getString(R.string.alarm_snooze_length_key)
+    settings.importSettings(
+      mapOf(
+        snoozeKey to SettingValue(int = -5),
+        "contrast" to SettingValue(int = 99),
+        "night_window_start" to SettingValue(int = 1440),
+        "night_window_end" to SettingValue(int = 1439),
+      ),
+    )
+
+    assertEquals(setOf("night_window_end"), prefs.all.keys)
+  }
 }

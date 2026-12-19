@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Downloads the Freesound recordings listed in sounds.toml into cache/.
+"""Downloads the Freesound recordings listed in a sounds.toml or pack.toml into cache/.
+
+Usage: fetch.py [TOML file]    (default: sounds.toml beside this script)
 
 Needs a Freesound API key in the FREESOUND_API_KEY environment variable. For
 every referenced sound it stores the metadata as cache/<id>.json and the
@@ -15,8 +17,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-CACHE = ROOT / "cache"
+from common import CACHE, ROOT, sound_clips
+
 API = "https://freesound.org/apiv2/sounds/{}/?"
 FIELDS = "id,name,username,license,url,previews,duration,channels,samplerate"
 TIMEOUT = 60
@@ -36,10 +38,8 @@ def spdx(license_url):
 
 def freesound_ids(config):
     for sound in config.get("sound", []):
-        if "bed" in sound:
-            yield sound["bed"]["freesound"]
-        for layer in sound.get("layer", []):
-            for clip in layer["clip"]:
+        for clip in sound_clips(sound):
+            if "freesound" in clip:
                 yield clip["freesound"]
 
 
@@ -59,10 +59,13 @@ def fetch(sound_id, key):
 
 
 def main():
+    if len(sys.argv) > 2:
+        sys.exit(__doc__)
+    source = Path(sys.argv[1]) if len(sys.argv) == 2 else ROOT / "sounds.toml"
     key = os.environ.get("FREESOUND_API_KEY")
     if not key:
         sys.exit("FREESOUND_API_KEY is not set")
-    config = tomllib.loads((ROOT / "sounds.toml").read_text())
+    config = tomllib.loads(source.read_text())
     CACHE.mkdir(exist_ok=True)
     for sound_id in sorted(set(freesound_ids(config))):
         fetch(sound_id, key)

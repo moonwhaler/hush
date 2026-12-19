@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,7 +50,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayerManager
 import com.nordinary.hush.ui.components.LocalSnackbarHostState
@@ -84,6 +88,13 @@ fun MiniPlayer(
 
   LaunchedEffect(viewModel) {
     viewModel.messages.collect { snackbar.showSnackbar(it) }
+  }
+
+  // A sheet that was open when the sounds ended stays closed for the next mix.
+  var wasVisible by remember { mutableStateOf(false) }
+  LaunchedEffect(visible) {
+    if (wasVisible && !visible) viewModel.closeSheet()
+    wasVisible = visible
   }
 
   AnimatedVisibility(
@@ -249,10 +260,14 @@ internal fun formatRemaining(millis: Long): String = DateUtils.formatElapsedTime
 @Composable
 internal fun rememberRemainingMillis(stopAtMillis: Long?): Long? {
   var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-  LaunchedEffect(stopAtMillis) {
-    while (stopAtMillis != null) {
-      now = System.currentTimeMillis()
-      delay(1000 - (stopAtMillis - now).mod(1000L) + 1)
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(stopAtMillis, lifecycle) {
+    if (stopAtMillis == null) return@LaunchedEffect
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (true) {
+        now = System.currentTimeMillis()
+        delay((stopAtMillis - now).mod(1000L) + 1)
+      }
     }
   }
 

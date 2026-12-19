@@ -13,17 +13,19 @@ import androidx.core.net.toUri
 import com.nordinary.hush.R
 
 /**
- * Returns a function that opens a URL in a Custom Tab coloured like the current theme.
+ * Returns a function that opens a web address in a Custom Tab coloured like the current theme. Other links are ignored.
  */
 @Composable
 fun rememberOpenUrl(): (String) -> Unit {
   val context = LocalContext.current
   val color = MaterialTheme.colorScheme.surfaceContainer.toArgb()
   return remember(context, color) {
-    { url ->
+    open@{ url ->
+      val uri = url.toUri().normalizeScheme()
+      if (uri.scheme != "https" && uri.scheme != "http") return@open
       val colors = CustomTabColorSchemeParams.Builder().setToolbarColor(color).setNavigationBarColor(color).build()
       try {
-        CustomTabsIntent.Builder().setDefaultColorSchemeParams(colors).build().launchUrl(context, url.toUri())
+        CustomTabsIntent.Builder().setDefaultColorSchemeParams(colors).build().launchUrl(context, uri)
       } catch (_: ActivityNotFoundException) {
         Toast.makeText(context, R.string.browser_app_not_found, Toast.LENGTH_LONG).show()
       }

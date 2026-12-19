@@ -56,12 +56,19 @@ class SoundPlayerManager(
   }
 
   override fun onAudioFocusLost(transient: Boolean) {
-    if (state == State.PAUSED || state == State.STOPPED) {
-      return
-    }
+    when (state) {
+      State.PLAYING -> {
+        shouldResumeOnFocusGain = transient
+        pausePlayers(true)
+      }
 
-    pause(true)
-    shouldResumeOnFocusGain = transient
+      // The user or the sleep timer already ended the playback, so it doesn't come back.
+      State.PAUSING -> pause(true)
+
+      State.STOPPING -> stop(true)
+
+      State.PAUSED, State.STOPPED -> Unit
+    }
   }
 
   /**
@@ -193,6 +200,11 @@ class SoundPlayerManager(
    */
   fun pause(immediate: Boolean) {
     shouldResumeOnFocusGain = false
+    pausePlayers(immediate)
+    abandonUnusedFocus()
+  }
+
+  private fun pausePlayers(immediate: Boolean) {
     val isManagerStopping = this.state == State.STOPPING
     soundPlayers.values.forEach { player ->
       // When the manager is stopping, every sound pauses. Otherwise the sounds that are stopping keep stopping.
@@ -203,9 +215,13 @@ class SoundPlayerManager(
   }
 
   /**
-   * Resumes all sounds that are in [SoundPlayer.State.PAUSED].
+   * Resumes all sounds that are in [SoundPlayer.State.PAUSED]. It does nothing without sounds.
    */
   fun resume() {
+    if (soundPlayers.isEmpty()) {
+      return
+    }
+
     if (audioFocusManager.hasFocus) {
       soundPlayers.values.forEach { it.play() }
     } else {
@@ -287,12 +303,18 @@ class SoundPlayerManager(
       setSoundMuted(soundId, false)
     }
 
-    if (soundPlayers.isEmpty()) {
+    reconcileState()
+    abandonUnusedFocus()
+    listener.onSoundStateChange(soundId, state)
+  }
+
+  /**
+   * Lets other apps play at their full volume unless the sounds play or wait for the focus to come back.
+   */
+  private fun abandonUnusedFocus() {
+    if (state == State.STOPPED || (state == State.PAUSED && !shouldResumeOnFocusGain)) {
       audioFocusManager.abandonFocus()
     }
-
-    reconcileState()
-    listener.onSoundStateChange(soundId, state)
   }
 
   private fun playerVolume(soundId: String): Float {

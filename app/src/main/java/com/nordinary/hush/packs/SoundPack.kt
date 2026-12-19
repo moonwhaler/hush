@@ -5,6 +5,7 @@ import com.nordinary.hush.engine.source.recorded.LayerParams
 import com.nordinary.hush.models.Credit
 import com.nordinary.hush.models.SoundGroup
 import com.nordinary.hush.models.Text
+import java.io.Serializable
 
 /**
  * A validated sound pack manifest. Clip files are names of entries in the pack.
@@ -71,7 +72,7 @@ data class PackLayer(val params: LayerParams, val clips: List<PackClip>)
  * Where an installed pack came from: the built-in index, or the release asset [assetId] of the
  * GitHub repository at [repoUrl].
  */
-data class PackSource(val repoUrl: String?, val assetId: Long?) {
+data class PackSource(val repoUrl: String?, val assetId: Long?) : Serializable {
   companion object {
     val INDEX = PackSource(null, null)
   }

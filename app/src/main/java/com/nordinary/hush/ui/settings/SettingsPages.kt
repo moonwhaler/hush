@@ -46,6 +46,7 @@ import com.nordinary.hush.R
 import com.nordinary.hush.models.SoundGroup
 import com.nordinary.hush.models.SoundInfo
 import com.nordinary.hush.models.getString
+import com.nordinary.hush.repository.SettingsRepository
 import com.nordinary.hush.ui.components.ActionRow
 import com.nordinary.hush.ui.components.ConfirmDialog
 import com.nordinary.hush.ui.components.RowGroup
@@ -67,7 +68,7 @@ internal fun PlaybackPage(viewModel: SettingsViewModel) {
       SliderRow(
         title = stringResource(R.string.sound_fade_in_duration),
         value = settings.fadeInSeconds,
-        range = 0..30,
+        range = SettingsRepository.FADE_SECONDS,
         valueLabel = { seconds(it) },
         onValueChangeFinished = { viewModel.setInt(R.string.sound_fade_in_duration_key, it) },
       )
@@ -77,7 +78,7 @@ internal fun PlaybackPage(viewModel: SettingsViewModel) {
       SliderRow(
         title = stringResource(R.string.sound_fade_out_duration),
         value = settings.fadeOutSeconds,
-        range = 0..30,
+        range = SettingsRepository.FADE_SECONDS,
         valueLabel = { seconds(it) },
         onValueChangeFinished = { viewModel.setInt(R.string.sound_fade_out_duration_key, it) },
       )
@@ -251,7 +252,7 @@ internal fun AlarmsPage(viewModel: SettingsViewModel) {
         title = stringResource(R.string.alarm_ringer_max_duration),
         summary = stringResource(R.string.alarm_ringer_max_duration_summary),
         value = settings.ringerMaxMinutes,
-        range = 1..60,
+        range = SettingsRepository.ALARM_MINUTES,
         valueLabel = { minutes(it) },
         onValueChangeFinished = { viewModel.setInt(R.string.alarm_ringer_max_duration_key, it) },
       )
@@ -261,7 +262,7 @@ internal fun AlarmsPage(viewModel: SettingsViewModel) {
       SliderRow(
         title = stringResource(R.string.alarm_snooze_length),
         value = settings.snoozeMinutes,
-        range = 1..60,
+        range = SettingsRepository.ALARM_MINUTES,
         valueLabel = { minutes(it) },
         onValueChangeFinished = { viewModel.setInt(R.string.alarm_snooze_length_key, it) },
       )
@@ -271,7 +272,7 @@ internal fun AlarmsPage(viewModel: SettingsViewModel) {
       SliderRow(
         title = stringResource(R.string.alarm_gradually_increase_volume),
         value = settings.volumeRampMinutes,
-        range = 0..30,
+        range = SettingsRepository.ALARM_RAMP_MINUTES,
         valueLabel = { minutes(it) },
         onValueChangeFinished = { viewModel.setInt(R.string.alarm_gradually_increase_volume_key, it) },
       )

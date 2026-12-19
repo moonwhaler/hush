@@ -2,7 +2,6 @@ package com.nordinary.hush.ui.settings
 
 import android.content.Context
 import androidx.annotation.StringRes
-import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nordinary.hush.R
@@ -14,6 +13,7 @@ import com.nordinary.hush.models.SoundInfo
 import com.nordinary.hush.net.HttpStatusException
 import com.nordinary.hush.online.FreesoundProvider
 import com.nordinary.hush.repository.DeviceTriggerRepository
+import com.nordinary.hush.repository.PresetShortcuts
 import com.nordinary.hush.repository.SettingsRepository
 import com.nordinary.hush.service.SoundPlaybackService
 import com.nordinary.hush.ui.onlineErrorText
@@ -26,7 +26,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +44,7 @@ class SettingsViewModel @Inject constructor(
   private val settings: SettingsRepository,
   private val freesound: FreesoundProvider,
   private val playbackController: SoundPlaybackService.Controller,
+  private val presetShortcuts: PresetShortcuts,
   autoBackup: AutoBackup,
   soundLibrary: SoundLibrary,
   deviceTriggers: DeviceTriggerRepository,
@@ -90,7 +90,6 @@ class SettingsViewModel @Inject constructor(
   val messages = _messages.receiveAsFlow()
 
   private var keyTestJob: Job? = null
-  private var fadePreviewJob: Job? = null
 
   fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)
 
@@ -119,14 +118,7 @@ class SettingsViewModel @Inject constructor(
   /**
    * Fades the current mix out and back in, so the chosen fade durations can be heard.
    */
-  fun previewFades() {
-    fadePreviewJob?.cancel()
-    fadePreviewJob = viewModelScope.launch {
-      playbackController.pause()
-      delay(settings.getSoundFadeOutSeconds() * 1000L + PREVIEW_GAP_MILLIS)
-      playbackController.resume()
-    }
-  }
+  fun previewFades() = playbackController.previewFades()
 
   fun setFreesoundApiKey(key: String) {
     keyTestJob?.cancel()
@@ -159,9 +151,9 @@ class SettingsViewModel @Inject constructor(
     }
   }
 
-  fun removeAllAppShortcuts() {
-    ShortcutManagerCompat.removeAllDynamicShortcuts(context)
-    _messages.trySend(R.string.all_app_shortcuts_removed)
+  fun removeAllAppShortcuts() = viewModelScope.launch {
+    presetShortcuts.removeAllAppShortcuts()
+    _messages.send(R.string.all_app_shortcuts_removed)
   }
 
   data class Automation(val enabled: Boolean, val devices: Int)
@@ -178,6 +170,5 @@ class SettingsViewModel @Inject constructor(
 
   private companion object {
     const val KEY_TEST_QUERY = "rain"
-    const val PREVIEW_GAP_MILLIS = 600L
   }
 }

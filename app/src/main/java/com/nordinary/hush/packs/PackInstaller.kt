@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.io.Serializable
 import java.security.MessageDigest
 import java.util.*
 import javax.inject.Inject
@@ -67,41 +68,46 @@ class PackInstaller internal constructor(
     CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
   )
 
-  private val statesFlow = MutableStateFlow<Map<String, State>>(emptyMap())
-  private val jobs = mutableMapOf<String, Job>()
-  private val pending = mutableMapOf<String, Staged>()
+  private val downloadsFlow = MutableStateFlow<Map<String, Download>>(emptyMap())
   private val commitMutex = Mutex()
 
-  /**
-   * The state of every download that is running, waiting for confirmation or failed.
-   */
-  val states: StateFlow<Map<String, State>> = statesFlow
+  // Archives of an earlier run of the app are of no use.
+  private val archiveDir by lazy {
+    downloadDir.deleteRecursively()
+    downloadDir.apply { mkdirs() }
+  }
 
-  fun install(download: PackDownload) {
-    if (download.key in jobs) return
-    pending.remove(download.key)?.let { scope.launch { packRepository.discard(it.dir) } }
-    setState(download.key, State.Downloading(0, download.size))
-    launchJob(download.key) {
+  /**
+   * Every download that is running, waiting for confirmation or failed, by its [PackDownload.key].
+   */
+  val downloads: StateFlow<Map<String, Download>> = downloadsFlow
+
+  fun install(request: PackDownload) {
+    val previous = downloadsFlow.value[request.key]
+    if (previous?.session?.job?.isActive == true) return
+    previous?.session?.discardStaged()
+    val session = Session()
+    downloadsFlow.update { it + (request.key to Download(request, State.Downloading(0, request.size), session)) }
+    session.job = scope.launch {
       var staging: File? = null
       try {
-        val staged = stage(download).also { staging = it.dir }
+        val staged = stage(request, session).also { staging = it.dir }
         commitMutex.withLock {
           val confirmation = confirmationFor(staged)
           if (confirmation == null) {
             commit(staged)
-            setState(download.key, null)
+            finish(request.key, session)
           } else {
-            pending[download.key] = staged
+            session.staged = staged
             staging = null
-            setState(download.key, confirmation)
+            setState(request.key, session, confirmation)
           }
         }
       } catch (e: CancellationException) {
-        setState(download.key, null)
         throw e
       } catch (e: Exception) {
-        Log.w(LOG_TAG, "install: ${download.key} failed", e)
-        setState(download.key, State.Failed(e))
+        Log.w(LOG_TAG, "install: ${request.key} failed", e)
+        setState(request.key, session, State.Failed(e))
       } finally {
         staging?.let { packRepository.discard(it) }
       }
@@ -112,19 +118,21 @@ class PackInstaller internal constructor(
    * Installs a pack that waits in [State.AwaitingConfirmation].
    */
   fun confirm(key: String) {
-    val staged = pending.remove(key) ?: return
-    setState(key, State.Verifying)
-    launchJob(key) {
+    val session = downloadsFlow.value[key]?.session ?: return
+    val staged = session.staged ?: return
+    session.staged = null
+    setState(key, session, State.Verifying)
+    session.job = scope.launch {
       try {
         commitMutex.withLock { commit(staged) }
-        setState(key, null)
+        finish(key, session)
       } catch (e: CancellationException) {
         packRepository.discard(staged.dir)
         throw e
       } catch (e: Exception) {
         Log.w(LOG_TAG, "confirm: $key failed", e)
         packRepository.discard(staged.dir)
-        setState(key, State.Failed(e))
+        setState(key, session, State.Failed(e))
       }
     }
   }
@@ -145,28 +153,28 @@ class PackInstaller internal constructor(
    * Stops the download with [key], discards a pack that waits for confirmation and clears a failure.
    */
   fun cancel(key: String) {
-    jobs.remove(key)?.cancel()
-    pending.remove(key)?.let { scope.launch { packRepository.discard(it.dir) } }
-    setState(key, null)
+    val session = downloadsFlow.value[key]?.session ?: return
+    downloadsFlow.update { it - key }
+    session.job?.cancel()
+    session.discardStaged()
   }
 
-  private fun launchJob(key: String, block: suspend () -> Unit) {
-    val job = scope.launch { block() }
-    jobs[key] = job
-    job.invokeOnCompletion { if (jobs[key] == job) jobs.remove(key) }
+  private fun Session.discardStaged() {
+    staged?.let { scope.launch { packRepository.discard(it.dir) } }
+    staged = null
   }
 
-  private suspend fun stage(download: PackDownload): Staged {
+  private suspend fun stage(download: PackDownload, session: Session): Staged {
     val needed = download.size * 2 + SPARE_BYTES
-    val space = withContext(Dispatchers.IO) { downloadDir.apply { mkdirs() }.usableSpace }
+    val space = withContext(Dispatchers.IO) { archiveDir.usableSpace }
     if (space < needed) throw NotEnoughSpaceException()
-    val archive = File(downloadDir, "${UUID.randomUUID()}.zip")
+    val archive = File(archiveDir, "${UUID.randomUUID()}.zip")
     try {
       httpClient.download(download.url, archive, MAX_ARCHIVE_BYTES) { written, total ->
-        setState(download.key, State.Downloading(written, if (total > 0) total else download.size))
+        setState(download.key, session, State.Downloading(written, if (total > 0) total else download.size))
       }
 
-      setState(download.key, State.Verifying)
+      setState(download.key, session, State.Verifying)
       download.sha256?.let { expected ->
         val actual = withContext(Dispatchers.IO) { sha256(archive) }
         if (!actual.equals(expected, ignoreCase = true)) throw InvalidPackException("checksum mismatch")
@@ -185,7 +193,7 @@ class PackInstaller internal constructor(
         throw e
       }
     } finally {
-      withContext(Dispatchers.IO) { archive.delete() }
+      withContext(NonCancellable + Dispatchers.IO) { archive.delete() }
     }
   }
 
@@ -219,8 +227,18 @@ class PackInstaller internal constructor(
     return packRepository.get(staged.pack.id)?.pack?.soundIds.orEmpty() - staged.pack.soundIds
   }
 
-  private fun setState(key: String, state: State?) {
-    statesFlow.update { if (state == null) it - key else it + (key to state) }
+  /**
+   * Shows [state] unless the download was cancelled and perhaps started again.
+   */
+  private fun setState(key: String, session: Session, state: State) {
+    downloadsFlow.update { downloads ->
+      val current = downloads[key]?.takeIf { it.session === session } ?: return@update downloads
+      downloads + (key to Download(current.request, state, session))
+    }
+  }
+
+  private fun finish(key: String, session: Session) {
+    downloadsFlow.update { if (it[key]?.session === session) it - key else it }
   }
 
   private fun sha256(file: File): String {
@@ -254,7 +272,20 @@ class PackInstaller internal constructor(
     data class Failed(val error: Exception) : State
   }
 
-  private class Staged(val dir: File, val pack: SoundPack, val source: PackSource)
+  /**
+   * A requested download and how far it is.
+   */
+  class Download internal constructor(val request: PackDownload, val state: State, internal val session: Session)
+
+  /**
+   * One run of a download: its running [job] and the pack that waits for confirmation.
+   */
+  internal class Session {
+    var job: Job? = null
+    var staged: Staged? = null
+  }
+
+  internal class Staged(val dir: File, val pack: SoundPack, val source: PackSource)
 
   private companion object {
     const val LOG_TAG = "PackInstaller"
@@ -268,21 +299,31 @@ class NotEnoughSpaceException : IOException("not enough free space")
 
 /**
  * A pack archive to download from [url]. [packId] is the id the pack must have, if known before the
- * download; [sha256] the archive's checksum, if known; [size] its size in bytes, or -1.
+ * download; [name] the name to show until then; [sha256] the archive's checksum, if known; [size] its size in bytes,
+ * or -1.
  */
 data class PackDownload(
   val key: String,
+  val name: String,
   val packId: String?,
   val url: String,
   val sha256: String?,
   val size: Long,
   val source: PackSource,
-) {
+) : Serializable {
 
   companion object {
-    fun of(pack: IndexPack) = PackDownload(pack.id, pack.id, pack.url, pack.sha256, pack.size, PackSource.INDEX)
+    fun of(pack: IndexPack) =
+      PackDownload(pack.id, pack.name, pack.id, pack.url, pack.sha256, pack.size, PackSource.INDEX)
 
-    fun of(pack: RepoPack) =
-      PackDownload(pack.repoUrl, null, pack.url, pack.sha256, pack.size, PackSource(pack.repoUrl, pack.assetId))
+    fun of(pack: RepoPack) = PackDownload(
+      key = pack.repoUrl,
+      name = pack.name,
+      packId = null,
+      url = pack.url,
+      sha256 = pack.sha256,
+      size = pack.size,
+      source = PackSource(pack.repoUrl, pack.assetId),
+    )
   }
 }

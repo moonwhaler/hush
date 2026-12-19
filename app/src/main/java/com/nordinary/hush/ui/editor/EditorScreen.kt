@@ -49,6 +49,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nordinary.hush.R
 import com.nordinary.hush.data.models.UserSoundDto
@@ -75,6 +77,8 @@ fun EditorScreen(onBack: () -> Unit, onSaved: () -> Unit, viewModel: EditorViewM
   LaunchedEffect(viewModel) {
     viewModel.messages.collect { snackbar.showSnackbar(resources.getString(it)) }
   }
+
+  LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.stopPreview() }
 
   LaunchedEffect(state) {
     if (state == EditorViewModel.State.Saved) onSaved()

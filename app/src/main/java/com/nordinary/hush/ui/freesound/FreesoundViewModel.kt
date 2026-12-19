@@ -13,15 +13,18 @@ import com.nordinary.hush.online.MissingApiKeyException
 import com.nordinary.hush.online.RemoteSound
 import com.nordinary.hush.ui.nav.EditorRoute
 import com.nordinary.hush.ui.onlineErrorText
+import com.nordinary.hush.useraudio.TransientAudioFocus
 import com.nordinary.hush.useraudio.userSoundSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.UUID
@@ -36,13 +39,14 @@ class FreesoundViewModel @Inject constructor(
   private val stateFlow = MutableStateFlow(State(status = initialStatus()))
   val state: StateFlow<State> = stateFlow
 
-  private val eventsFlow = MutableSharedFlow<Event>(extraBufferCapacity = 1)
-  val events: SharedFlow<Event> = eventsFlow
+  private val _events = Channel<Event>(Channel.BUFFERED)
+  val events = _events.receiveAsFlow()
 
   private var searchJob: Job? = null
   private var query = ""
   private var page = 0
   private var player: MediaPlayer? = null
+  private val audioFocus = TransientAudioFocus(context, onLost = ::stopPreview)
 
   fun refreshKey() {
     val hasKey = initialStatus() == Status.IDLE
@@ -67,10 +71,13 @@ class FreesoundViewModel @Inject constructor(
   fun retry() = load(if (stateFlow.value.sounds.isEmpty()) 1 else page + 1)
 
   fun togglePreview(sound: RemoteSound) {
-    val wasPlaying = stateFlow.value.previewing == sound.id
-    stopPreview()
-    if (wasPlaying) return
+    if (stateFlow.value.previewing == sound.id) {
+      stopPreview()
+      return
+    }
 
+    player?.release()
+    audioFocus.request()
     stateFlow.value = stateFlow.value.copy(previewing = sound.id)
     val player = MediaPlayer().also { player = it }
     player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
@@ -92,12 +99,13 @@ class FreesoundViewModel @Inject constructor(
   private fun onPreviewFailed(reason: String) {
     Log.w(LOG_TAG, "preview failed: $reason")
     stopPreview()
-    eventsFlow.tryEmit(Event.Error(context.getString(R.string.freesound_preview_failed)))
+    _events.trySend(Event.Error(context.getString(R.string.freesound_preview_failed)))
   }
 
   fun stopPreview() {
     player?.release()
     player = null
+    audioFocus.abandon()
     if (stateFlow.value.previewing != null) stateFlow.value = stateFlow.value.copy(previewing = null)
   }
 
@@ -109,21 +117,19 @@ class FreesoundViewModel @Inject constructor(
       val sessionId = UUID.randomUUID().toString()
       try {
         provider.download(sound, userSoundSource(context, sessionId))
-        eventsFlow.emit(Event.OpenEditor(EditorRoute.forDownload(sessionId, sound.credit)))
+        _events.send(Event.OpenEditor(EditorRoute.forDownload(sessionId, sound.credit)))
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         Log.w(LOG_TAG, "use: download failed", e)
-        eventsFlow.emit(Event.Error(errorText(e)))
+        _events.send(Event.Error(errorText(e)))
       } finally {
         stateFlow.value = stateFlow.value.copy(downloading = null)
       }
     }
   }
 
-  override fun onCleared() {
-    player?.release()
-  }
+  override fun onCleared() = stopPreview()
 
   private fun load(page: Int) {
     searchJob?.cancel()

@@ -18,6 +18,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.nordinary.hush.ui.theme.LocalSkyTime
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -43,6 +46,7 @@ internal fun windDownLevel(remainingMillis: Long, totalMillis: Long?): Float {
 class WindDownState internal constructor() {
   internal var level by mutableFloatStateOf(0F)
   internal var timerRuns by mutableStateOf(false)
+  internal var stopAtMillis = 0L
   internal val awake = Animatable(0F)
   internal val touches = Channel<Unit>(Channel.CONFLATED)
 
@@ -59,18 +63,28 @@ class WindDownState internal constructor() {
 val LocalWindDown = compositionLocalOf<WindDownState?> { null }
 
 /**
- * Follows the sleep timer that started at [startMillis] and stops the sounds at [stopAtMillis]. Once the timer has
- * stopped the sounds, the veil stays until the next touch.
+ * Follows the sleep timer that started at [startMillis] and stops the sounds at [stopAtMillis] while sounds are
+ * [playing]. Once the timer has stopped the sounds, the veil stays until the next touch.
  */
 @Composable
-fun rememberWindDown(stopAtMillis: Long?, startMillis: Long?): WindDownState {
+fun rememberWindDown(stopAtMillis: Long?, startMillis: Long?, playing: Boolean): WindDownState {
   val state = remember { WindDownState() }
-  LaunchedEffect(stopAtMillis, startMillis) {
-    state.timerRuns = stopAtMillis != null
-    while (stopAtMillis != null) {
-      val now = System.currentTimeMillis()
-      state.level = windDownLevel(stopAtMillis - now, startMillis?.let { stopAtMillis - it })
-      delay(1000)
+  val lifecycle = LocalLifecycleOwner.current.lifecycle
+  LaunchedEffect(stopAtMillis, startMillis, playing, lifecycle) {
+    state.timerRuns = stopAtMillis != null && playing
+    if (stopAtMillis != null) state.stopAtMillis = stopAtMillis
+    if (stopAtMillis == null || !playing) {
+      val endedEarly = System.currentTimeMillis() < state.stopAtMillis
+      if (endedEarly) state.level = 0F
+      return@LaunchedEffect
+    }
+
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      while (true) {
+        val now = System.currentTimeMillis()
+        state.level = windDownLevel(stopAtMillis - now, startMillis?.let { stopAtMillis - it })
+        delay(1000)
+      }
     }
   }
 

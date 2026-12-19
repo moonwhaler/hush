@@ -54,7 +54,10 @@ class FakePlayback {
     every { setSoundSpeed(any(), any()) } answers {
       soundSpeeds.update { it + (firstArg<String>() to secondArg<Int>()) }
     }
-    every { playPreset(any()) } answers { firstArg<Preset>().soundStates.keys.forEach(::play) }
+    every { playPreset(any()) } answers {
+      firstArg<Preset>().soundStates.keys.forEach(::play)
+      true
+    }
     every { pause(any()) } answers { state.value = SoundPlayerManager.State.PAUSED }
     every { resume() } answers { state.value = SoundPlayerManager.State.PLAYING }
   }

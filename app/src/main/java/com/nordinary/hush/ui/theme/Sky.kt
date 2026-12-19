@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 
 /**
  * The colours of the sky behind the screens and of the surfaces on it. [look] is what the sky shows at this time of
@@ -87,13 +88,9 @@ internal fun rememberSkyTime(running: Boolean): FloatState {
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
       val offset = time.floatValue
       val start = withInfiniteAnimationFrameMillis { it }
-      var shown = start
       while (true) {
-        val now = withInfiniteAnimationFrameMillis { it }
-        if (now - shown >= 1000 / SKY_FRAMES_PER_SECOND) {
-          shown = now
-          time.floatValue = offset + (now - start) / 1000F
-        }
+        delay(1000L / SKY_FRAMES_PER_SECOND)
+        time.floatValue = offset + (withInfiniteAnimationFrameMillis { it } - start) / 1000F
       }
     }
   }

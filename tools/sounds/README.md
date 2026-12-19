@@ -15,8 +15,9 @@ python3 tools/sounds/process.py
 ./gradlew spotlessApply
 ```
 
-- `fetch.py` downloads the metadata and the high-quality Ogg preview of every referenced recording into
-  `tools/sounds/cache/` and rejects recordings under other licenses.
+- `fetch.py [TOML file]` downloads the metadata and the high-quality Ogg preview of every referenced recording into
+  `tools/sounds/cache/` and rejects recordings under other licenses. It reads `sounds.toml`, or the `pack.toml` of a
+  sound pack.
 - `process.py` writes the Opus files, `app/src/main/java/com/nordinary/hush/engine/RecordedSounds.kt` and
   `app/src/main/res/values/strings_recorded_sounds.xml`. It validates `sounds.toml` before writing anything and
   fails when the bundled sounds exceed 18 MiB.
@@ -38,7 +39,8 @@ icon = "ic_sound_rain"         # drawable name
 freesound = 123456
 start = 2.0                    # seconds into the recording, default 0
 length = 60.0                  # loop length in seconds
-crossfade = 4.0                # seconds of extra tail, crossfaded into the head by the app; at most length
+crossfade = 4.0                # seconds of extra tail, crossfaded into the head by the app; at most length;
+                               # length and crossfade together last at most 600
 channels = 2                   # default 2
 gain_db = 0.0                  # level relative to -23 LUFS, default 0
 
@@ -48,12 +50,12 @@ max_gap = 25.0
 min_gain_db = -6.0             # random level per event, both default 0
 max_gain_db = 0.0
 max_pan = 0.6                  # random stereo position in [-max_pan, max_pan], 0 to 1, default 0.5
-max_overlap = 2                # events that may sound at once, default 2
+max_overlap = 2                # events that may sound at once, 1 to 32, default 2
 
 [[sound.layer.clip]]           # repeatable
 freesound = 234567             # or file = "path" or lavfi = "ffmpeg source", see Clip sources
 start = 12.5                   # default 0
-length = 3.0                   # at least 0.1
+length = 3.0                   # 0.1 to 600
 channels = 1                   # default 1
 gain_db = 0.0                  # level relative to -20 LUFS, default 0
 ```
@@ -91,7 +93,9 @@ python3 tools/sounds/pack.py <pack dir> [output dir]
 
 `pack.py` reads `<pack dir>/pack.toml`, renders the sounds with the rules above, writes
 `<id>-<version>.hushpack` to the output directory (default `<pack dir>/build`) and prints the pack's index entry with
-its size and SHA-256. Packs are limited to 200 sounds and 300 MiB. `test-pack` holds a synthetic pack.
+its size and SHA-256. Packs are limited to 200 sounds and 300 MiB, every text to 300
+characters, and links are HTTPS. Freesound recordings of a pack are fetched first with `fetch.py <pack dir>/pack.toml`.
+`test-pack` holds a synthetic pack.
 
 ```toml
 [pack]

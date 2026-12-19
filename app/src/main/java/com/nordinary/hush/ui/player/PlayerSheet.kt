@@ -133,7 +133,7 @@ internal fun PlayerContent(
   var customTimer by rememberSaveable { mutableStateOf(false) }
   var preview by remember { mutableStateOf<Int?>(null) }
   LaunchedEffect(stopAt) { preview = null }
-  var presetNames by remember { mutableStateOf<Set<String>?>(null) }
+  var presetNames by rememberSaveable { mutableStateOf<Set<String>?>(null) }
   val askName: () -> Unit = { scope.launch { presetNames = viewModel.presetNames() } }
   var tuneSoundId by rememberSaveable { mutableStateOf<String?>(null) }
   val rowColor = glassOr(RowGroupDefaults.sheetRowColor)

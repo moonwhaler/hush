@@ -100,6 +100,18 @@ class PlayerSheetTest {
   }
 
   @Test
+  fun aNewMixStartsWithAClosedSheet() {
+    launchHome(HomeTab.SOUNDS).use {
+      openSheet()
+      controller.stopSound(WHITE_NOISE)
+      composeRule.onNodeWithTag(PLAYER_SCENE_TAG).assertDoesNotExist()
+      playback.play(WHITE_NOISE)
+      composeRule.onNodeWithText(string(R.string.unsaved_preset)).assertExists()
+      composeRule.onNodeWithTag(PLAYER_SCENE_TAG).assertDoesNotExist()
+    }
+  }
+
+  @Test
   fun draggingTheRingSetsTheStop() {
     launchHome(HomeTab.SOUNDS).use {
       openSheet()

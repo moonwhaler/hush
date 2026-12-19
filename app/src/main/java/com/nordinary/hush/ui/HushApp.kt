@@ -61,12 +61,12 @@ fun HushApp(initialTab: HomeTab, launchRequests: Flow<LaunchRequest>) {
   val scope = rememberCoroutineScope()
   val soundActions = remember(navController) {
     SoundActions(
-      browsePacks = { navController.navigate(PacksRoute) },
-      searchFreesound = { navController.navigate(FreesoundRoute) },
-      record = { navController.navigate(RecorderRoute) },
+      browsePacks = { navController.navigate(PacksRoute) { launchSingleTop = true } },
+      searchFreesound = { navController.navigate(FreesoundRoute) { launchSingleTop = true } },
+      record = { navController.navigate(RecorderRoute) { launchSingleTop = true } },
       import = { navController.navigate(importRoute(context, it)) },
       edit = { navController.navigate(it) },
-      manage = { navController.navigate(SettingsPageRoute(SettingsPage.SOUNDS)) },
+      manage = { navController.navigate(SettingsPageRoute(SettingsPage.SOUNDS)) { launchSingleTop = true } },
     )
   }
 
@@ -87,7 +87,7 @@ fun HushApp(initialTab: HomeTab, launchRequests: Flow<LaunchRequest>) {
           navController.navigate(SettingsPageRoute(request.page))
         }
 
-        is LaunchRequest.Message -> snackbarHostState.showSnackbar(resources.getString(request.text))
+        is LaunchRequest.Message -> launch { snackbarHostState.showSnackbar(resources.getString(request.text)) }
       }
     }
   }
@@ -108,8 +108,9 @@ fun HushApp(initialTab: HomeTab, launchRequests: Flow<LaunchRequest>) {
           tab = tab,
           onTabChange = { tab = it },
           focusedAlarmId = focusedAlarmId,
+          onAlarmFocused = { focusedAlarmId = null },
           soundActions = soundActions,
-          onOpenSettings = { navController.navigate(SettingsRoute) },
+          onOpenSettings = { navController.navigate(SettingsRoute) { launchSingleTop = true } },
         )
       }
 

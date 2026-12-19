@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,9 +98,9 @@ fun PresetsTab(
   val context = LocalContext.current
   val haptics = LocalHapticFeedback.current
   val scope = rememberCoroutineScope()
-  var renaming by remember { mutableStateOf<Pair<Preset, Set<String>>?>(null) }
-  var deleting by remember { mutableStateOf<Pair<Preset, Boolean>?>(null) }
-  var connecting by remember { mutableStateOf<Preset?>(null) }
+  var renaming by rememberSaveable { mutableStateOf<Pair<Preset, Set<String>>?>(null) }
+  var deleting by rememberSaveable { mutableStateOf<Pair<Preset, Boolean>?>(null) }
+  var connecting by rememberSaveable { mutableStateOf<Preset?>(null) }
 
   LaunchedEffect(viewModel) {
     viewModel.messages.collect { snackbar.showSnackbar(it) }

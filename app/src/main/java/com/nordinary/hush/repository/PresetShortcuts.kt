@@ -53,6 +53,11 @@ class PresetShortcuts @Inject constructor(
     refresh()
   }
 
+  suspend fun removeAllAppShortcuts() {
+    withContext(appDispatchers.io) { ShortcutManagerCompat.removeAllDynamicShortcuts(context) }
+    refresh()
+  }
+
   /**
    * Asks the launcher to pin a shortcut to [preset] to the home screen.
    *

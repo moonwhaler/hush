@@ -33,7 +33,7 @@ class PackManifestTest {
       valid.replace("tone-bed.opus", "../tone-bed.opus"),
       valid.replace("tone-bed.opus", "sub/tone-bed.opus"),
       valid.replace("\"frames\": 96000", "\"frames\": 2000000000"),
-      valid.replace("\"crossfadeFrames\": 4800", "\"crossfadeFrames\": 96000"),
+      valid.replace("\"crossfadeFrames\": 4800", "\"crossfadeFrames\": 48001"),
       valid.replace("\"minGap\": 2", "\"minGap\": 9"),
       valid.replace("https://example.com/tone", "http://example.com/tone"),
       PackFixtures.manifest(keys = listOf("tone", "tone")),

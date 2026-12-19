@@ -70,6 +70,11 @@ class BackupManifestTest {
     manifest().copy(presets = listOf(BackupPreset("a", "Alpha", mapOf("rain" to 1F), mapOf("wind" to 75)))).validate()
   }
 
+  @Test(expected = InvalidBackupException::class)
+  fun validate_rejectsCrossfadesLongerThanHalfTheSound() {
+    manifest(listOf(sound(frames = 191_999))).validate()
+  }
+
   @Test
   fun parse_readsPresetsWithoutSpeeds() {
     val json = """{"format":1,"appVersion":"1.4.0","createdAt":5,""" +

@@ -18,7 +18,7 @@ import tomllib
 import zipfile
 from pathlib import Path
 
-from common import render_sound, validate_sound
+from common import credit, render_sound, sound_clips, validate_sound
 
 FORMAT = 1
 GROUPS = {"NOISE", "WATER", "NATURE", "PLACES", "HOME"}
@@ -60,6 +60,7 @@ ICONS = {
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 MAX_BYTES = 300 * 1024 * 1024
 MAX_SOUNDS = 200
+MAX_TEXT = 300
 
 
 def validate(config):
@@ -69,8 +70,9 @@ def validate(config):
     if not isinstance(pack.get("version"), int) or pack["version"] < 1:
         sys.exit("version must be a positive integer")
     for field in ("name", "description", "author"):
-        if not pack.get(field):
-            sys.exit(f"pack {field} missing")
+        validate_text(f"pack {field}", pack.get(field))
+    if pack.get("homepage"):
+        validate_link("pack homepage", pack["homepage"])
     validate_translations("pack", pack)
     keys = set()
     for sound in config.get("sound", []):
@@ -80,19 +82,40 @@ def validate(config):
         keys.add(key)
         if sound.get("icon") is not None and sound["icon"] not in ICONS:
             sys.exit(f"{key}: icon must be one of {', '.join(sorted(ICONS))}")
-        if not sound.get("name") or not sound.get("description"):
-            sys.exit(f"{key}: name or description missing")
+        for field in ("name", "description"):
+            validate_text(f"{key}: {field}", sound.get(field))
         validate_translations(key, sound)
         validate_sound(key, sound, GROUPS)
+        for clip in sound_clips(sound):
+            validate_credit(key, credit(clip))
     if not 0 < len(keys) <= MAX_SOUNDS:
         sys.exit(f"a pack needs 1 to {MAX_SOUNDS} sounds")
 
 
+def validate_text(name, text):
+    if not text or not text.strip() or len(text.strip()) > MAX_TEXT:
+        sys.exit(f"{name} must have 1 to {MAX_TEXT} characters")
+
+
+def validate_link(name, url):
+    if not url.startswith("https://"):
+        sys.exit(f"{name} must be an HTTPS link")
+
+
+def validate_credit(key, credit):
+    for field, text in credit._asdict().items():
+        validate_text(f"{key}: credit {field}", text)
+    validate_link(f"{key}: credit license_url", credit.license_url)
+    validate_link(f"{key}: credit url", credit.url)
+
+
 def validate_translations(name, table):
-    """Exits when a translation of table lacks a name or a description or has an invalid language code."""
+    """Exits when a translation of table has an invalid language code, name or description."""
     for language, texts in table.get("translations", {}).items():
-        if not LANGUAGE_PATTERN.fullmatch(language) or not texts.get("name") or not texts.get("description"):
-            sys.exit(f"{name}: translation {language!r} needs an ISO 639 language code, a name and a description")
+        if not LANGUAGE_PATTERN.fullmatch(language):
+            sys.exit(f"{name}: {language!r} is no ISO 639 language code")
+        for field in ("name", "description"):
+            validate_text(f"{name}: {language} {field}", texts.get(field))
 
 
 def translations(table):

@@ -73,7 +73,7 @@ object PackManifest {
     val bed = json.bed?.let { bed ->
       val clip = clip(key, bed.file, bed.frames)
       val crossfade = bed.crossfadeFrames ?: fail("$key: crossfadeFrames missing")
-      ensure(crossfade in 0 until clip.frames) { "$key: invalid crossfadeFrames" }
+      ensure(crossfade in 0..clip.frames / 2) { "$key: invalid crossfadeFrames" }
       PackBed(clip, crossfade)
     }
 

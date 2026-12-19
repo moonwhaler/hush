@@ -20,6 +20,8 @@ BED_LOUDNESS = -23.0
 CLIP_LOUDNESS = -20.0
 PEAK_LIMIT = 0.89
 MIN_CLIP_SECONDS = 0.1
+MAX_CLIP_SECONDS = 600
+MAX_OVERLAP = 32
 CREDIT_FIELDS = ("title", "author", "license", "license_url", "url")
 
 
@@ -71,7 +73,8 @@ def credit(clip):
     """The credit of a clip's source."""
     if "freesound" in clip:
         meta = json.loads((CACHE / f"{clip['freesound']}.json").read_text())
-        return Credit(meta["name"], meta["username"], meta["spdx"], meta["license"], meta["url"])
+        links = (meta[field].replace("http://", "https://", 1) for field in ("license", "url"))
+        return Credit(meta["name"], meta["username"], meta["spdx"], *links)
     return Credit(*(clip["credit"][field] for field in CREDIT_FIELDS))
 
 
@@ -89,29 +92,36 @@ def render(clip, base, frames, channels, target, fades, out):
     raw.unlink()
 
 
+def sound_clips(sound):
+    """The bed and the layer clips of a sound."""
+    if "bed" in sound:
+        yield sound["bed"]
+    for layer in sound.get("layer", []):
+        yield from layer.get("clip", [])
+
+
 def validate_sound(name, sound, groups):
     """Exits when a sound's group, bed, layers or clip sources are invalid."""
     if sound.get("group") not in groups:
         sys.exit(f"{name}: invalid group")
     if "bed" not in sound and not sound.get("layer"):
         sys.exit(f"{name}: needs a bed or a layer")
-    clips = []
     if "bed" in sound:
         bed = sound["bed"]
         if not 0 < bed["crossfade"] <= bed["length"]:
             sys.exit(f"{name}: crossfade must be positive and at most the loop length")
-        clips.append(bed)
+        if bed["length"] + bed["crossfade"] > MAX_CLIP_SECONDS:
+            sys.exit(f"{name}: the bed and its crossfade may last at most {MAX_CLIP_SECONDS} s")
     for layer in sound.get("layer", []):
         if not 0 <= layer["min_gap"] <= layer["max_gap"] or layer["max_gap"] <= 0:
             sys.exit(f"{name}: invalid gap range")
-        if layer.get("min_gain_db", 0.0) > layer.get("max_gain_db", 0.0) or layer.get("max_overlap", 2) < 1:
+        if layer.get("min_gain_db", 0.0) > layer.get("max_gain_db", 0.0) or not 1 <= layer.get("max_overlap", 2) <= MAX_OVERLAP:
             sys.exit(f"{name}: invalid layer level or overlap")
         if not 0 <= layer.get("max_pan", 0.5) <= 1:
             sys.exit(f"{name}: max_pan must be within 0 and 1")
-        if not layer.get("clip") or any(clip["length"] < MIN_CLIP_SECONDS for clip in layer["clip"]):
-            sys.exit(f"{name}: layers need clips of at least {MIN_CLIP_SECONDS} s")
-        clips.extend(layer["clip"])
-    for clip in clips:
+        if not layer.get("clip") or any(not MIN_CLIP_SECONDS <= clip["length"] <= MAX_CLIP_SECONDS for clip in layer["clip"]):
+            sys.exit(f"{name}: layers need clips of {MIN_CLIP_SECONDS} to {MAX_CLIP_SECONDS} s")
+    for clip in sound_clips(sound):
         sources = [key for key in ("freesound", "file", "lavfi") if key in clip]
         if len(sources) != 1:
             sys.exit(f"{name}: every clip needs exactly one of freesound, file or lavfi")

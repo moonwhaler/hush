@@ -171,7 +171,7 @@ class SoundsViewModel @Inject constructor(
   }
 
   private fun searchText(sound: SoundInfo): String {
-    return listOfNotNull(context.getString(sound.name), sound.pack)
+    return listOfNotNull(context.getString(sound.name), sound.pack?.let { context.getString(it) })
       .plus(sound.credits.flatMap { listOf(it.title, it.author) })
       .joinToString(" ")
   }

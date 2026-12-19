@@ -7,9 +7,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import com.nordinary.hush.backup.AutoBackup
+import com.nordinary.hush.backup.BackupRestorer
 import com.nordinary.hush.ext.isUserUnlocked
 import com.nordinary.hush.receiver.AlarmInitReceiver
 import com.nordinary.hush.repository.AlarmRepository
+import com.nordinary.hush.useraudio.deleteOldUserSoundSources
 import dagger.Lazy
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -56,5 +58,9 @@ class HushApplication : Application() {
 
     autoBackup.get().ensureScheduled()
     scope.launch { alarmRepository.get().keepLockedCopy() }
+    scope.launch(Dispatchers.IO) {
+      BackupRestorer.deleteStaging(this@HushApplication)
+      deleteOldUserSoundSources(this@HushApplication)
+    }
   }
 }

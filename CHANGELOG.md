@@ -11,6 +11,22 @@ Every release requires Android 12 or later.
 - An alarm with the phone's alarm tone ends the mix of an alarm that still rings. Both played at once before.
 - The alarm list shows until when an alarm is snoozed. Its switch is on and ends the snooze.
 - The sound editor stays open while it saves, so a recording that can't be saved is still there for another try.
+- Hush starts playing in the background on Android 15 and later also when it was closed, such as when headphones connect.
+- A paused mix lets other apps play at their full volume. A phone call during the fade-out no longer brings a paused mix back.
+- Recording and the previews in the sound editor and the Freesound search pause the playing mix and other apps, which then play on. The editor's preview stops when Hush goes to the background.
+- The skip buttons of the notification pass over mixes whose sounds are all missing.
+- The fade preview in the settings plays only a mix that was playing, and a pause during it stays.
+- The player opens closed for a new mix when it was open as the last one ended. Editing a mix without playable sounds doesn't open it.
+- The screen stops winding down when the sounds stop before the sleep timer ends. The remaining time changes on the full second.
+- The greeting, the night window and the times of the alarms are up to date when Hush comes back from the background.
+- The sound search finds packs by their name in the app's language.
+- Dialogs and their text stay open when the phone is turned.
+- The app opens normally from the recent apps, instead of repeating the link or alarm it was first opened with.
+- Screen readers announce the vibration of an alarm as a switch.
+- The packs page shows every running download, also from a restored backup and without a connection to the catalogue. A cancelled download can be started again right away.
+- Merging a backup updates an alarm with the same time and weekdays instead of adding a second one. Settings with invalid values are left out.
+- Removing all app shortcuts also updates the menus of the mixes.
+- Leftover files of cancelled downloads, restores and imports are deleted.
 
 ## [1.6.2](https://github.com/moonwhaler/hush/releases/tag/1.6.2) - 2026-12-18
 

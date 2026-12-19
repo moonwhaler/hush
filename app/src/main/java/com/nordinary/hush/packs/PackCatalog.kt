@@ -6,6 +6,7 @@ import com.nordinary.hush.net.HttpClient
 import com.nordinary.hush.net.OnlineEndpoints
 import com.nordinary.hush.net.parseResponse
 import java.io.IOException
+import java.io.Serializable
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -146,7 +147,7 @@ data class RepoPack(
   val url: String,
   val size: Long,
   val sha256: String?,
-)
+) : Serializable
 
 class NoPackInReleaseException : IOException("the latest release holds no pack")
 

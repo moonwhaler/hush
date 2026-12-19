@@ -69,7 +69,7 @@ fun rememberBluetoothPermission(onResult: () -> Unit): BluetoothPermission {
  */
 @Composable
 fun DeviceChecklistSheet(preset: Preset, onDismiss: () -> Unit, viewModel: AutomationViewModel = hiltViewModel()) {
-  var moving by remember { mutableStateOf<DeviceOption?>(null) }
+  var moving by rememberSaveable { mutableStateOf<DeviceOption?>(null) }
   DeviceSheet(
     title = stringResource(R.string.play_on_connect_title, preset.name),
     viewModel = viewModel,

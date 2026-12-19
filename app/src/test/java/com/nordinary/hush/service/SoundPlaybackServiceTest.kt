@@ -26,6 +26,7 @@ import io.mockk.mockkConstructor
 import io.mockk.spyk
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -163,15 +164,84 @@ class SoundPlaybackServiceTest {
     service.onCurrentPresetChange()
     ShadowLooper.idleMainLooper()
 
-    val nextPreset = Preset("next-preset", sortedMapOf("sound-2" to 1F))
+    val nextPreset = Preset("next-preset", sortedMapOf("noise.white" to 1F))
     coEvery { presetRepositoryMock.getNextPreset(any()) } returns nextPreset
     sessionCallback?.onSkipToNext()
     verify(exactly = 1) { anyConstructed<SoundPlayerManager>().playPreset(nextPreset.mix) }
 
-    val prevPreset = Preset("prev-preset", sortedMapOf("sound-6" to 0F))
+    val prevPreset = Preset("prev-preset", sortedMapOf("noise.pink" to 0F))
     coEvery { presetRepositoryMock.getPreviousPreset(any()) } returns prevPreset
     sessionCallback?.onSkipToPrevious()
     verify(exactly = 1) { anyConstructed<SoundPlayerManager>().playPreset(prevPreset.mix) }
+  }
+
+  @Test
+  fun skipPreset_passesMixesWithoutPlayableSounds() {
+    every { settingsRepositoryMock.isMediaButtonsEnabledAsFlow() } returns flowOf(true)
+    every { anyConstructed<SoundPlayerManager>().playPreset(any()) } returns Unit
+    var sessionCallback: SoundPlaybackMediaSession.Callback? = null
+    every { anyConstructed<SoundPlaybackMediaSession>().setCallback(any()) } answers { sessionCallback = firstArg() }
+    setUpServiceAndController()
+
+    val current = Preset("current", sortedMapOf("noise.white" to 1F))
+    val unplayable = Preset("unplayable", sortedMapOf("gone" to 1F))
+    val next = Preset("next", sortedMapOf("noise.pink" to 1F, "gone" to 1F))
+    every { anyConstructed<SoundPlayerManager>().getCurrentMix() } returns current.mix
+    every { presetRepositoryMock.getByMixFlow(any()) } returns flowOf(current)
+    service.onCurrentPresetChange()
+    ShadowLooper.idleMainLooper()
+
+    coEvery { presetRepositoryMock.getNextPreset(current) } returns unplayable
+    coEvery { presetRepositoryMock.getNextPreset(unplayable) } returns next
+    sessionCallback?.onSkipToNext()
+    verify(exactly = 1) { anyConstructed<SoundPlayerManager>().playPreset(Mix(sortedMapOf("noise.pink" to 1F))) }
+
+    coEvery { presetRepositoryMock.getNextPreset(unplayable) } returns unplayable
+    sessionCallback?.onSkipToNext()
+    verify(exactly = 1) { anyConstructed<SoundPlayerManager>().playPreset(any()) }
+  }
+
+  @Test
+  fun resume_withoutSoundsLeavesTheForeground() {
+    every { anyConstructed<SoundPlaybackNotificationManager>().enterForeground() } returns Unit
+    every { anyConstructed<SoundPlaybackNotificationManager>().setState(any()) } returns Unit
+    setUpServiceAndController()
+    controller.resume()
+    verifyOrder {
+      anyConstructed<SoundPlaybackNotificationManager>().enterForeground()
+      anyConstructed<SoundPlaybackNotificationManager>().setState(SoundPlayerManager.State.STOPPED)
+    }
+  }
+
+  @Test
+  fun previewFades_pausesAndResumesAPlayingMix() {
+    var state = SoundPlayerManager.State.STOPPED
+    fun moveTo(next: SoundPlayerManager.State) {
+      state = next
+      service.onSoundPlayerManagerStateChange(next)
+    }
+
+    every { anyConstructed<SoundPlayerManager>().state } answers { state }
+    every { anyConstructed<SoundPlayerManager>().pause(any()) } answers { moveTo(SoundPlayerManager.State.PAUSING) }
+    every { anyConstructed<SoundPlayerManager>().resume() } answers { moveTo(SoundPlayerManager.State.PLAYING) }
+    setUpServiceAndController()
+    controller.previewFades()
+    verify(exactly = 0) { anyConstructed<SoundPlayerManager>().pause(any()) }
+
+    moveTo(SoundPlayerManager.State.PLAYING)
+    controller.previewFades()
+    ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
+    verify(exactly = 0) { anyConstructed<SoundPlayerManager>().resume() }
+
+    moveTo(SoundPlayerManager.State.PAUSED)
+    ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+    verify(exactly = 1) { anyConstructed<SoundPlayerManager>().resume() }
+
+    controller.previewFades()
+    controller.pause()
+    moveTo(SoundPlayerManager.State.PAUSED)
+    ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS)
+    verify(exactly = 1) { anyConstructed<SoundPlayerManager>().resume() }
   }
 
   @Test

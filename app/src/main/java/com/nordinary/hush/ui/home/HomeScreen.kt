@@ -57,6 +57,7 @@ import com.nordinary.hush.ui.components.LocalSnackbarHostState
 import com.nordinary.hush.ui.components.barColor
 import com.nordinary.hush.ui.components.fadeBottom
 import com.nordinary.hush.ui.components.frosted
+import com.nordinary.hush.ui.components.rememberMinuteOfDay
 import com.nordinary.hush.ui.components.skyBackdrop
 import com.nordinary.hush.ui.player.MiniPlayer
 import com.nordinary.hush.ui.player.PlayerPanel
@@ -93,6 +94,7 @@ fun HomeScreen(
   tab: HomeTab,
   onTabChange: (HomeTab) -> Unit,
   focusedAlarmId: Int?,
+  onAlarmFocused: () -> Unit,
   soundActions: SoundActions,
   onOpenSettings: () -> Unit,
   viewModel: HomeViewModel = hiltViewModel(),
@@ -102,7 +104,8 @@ fun HomeScreen(
   val sizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
   val wide = sizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_EXPANDED_LOWER_BOUND)
   val rail = sizeClass.isWidthAtLeastBreakpoint(WIDTH_DP_MEDIUM_LOWER_BOUND)
-  val title = if (tab == HomeTab.SOUNDS) greetingRes(LocalTime.now().hour) else current.label
+  val hour = rememberMinuteOfDay() / 60
+  val title = if (tab == HomeTab.SOUNDS) greetingRes(hour) else current.label
   val frostSource = rememberHazeState()
   Row(Modifier.fillMaxSize().skyBackdrop()) {
     if (rail) {
@@ -178,7 +181,7 @@ fun HomeScreen(
         when (tab) {
           HomeTab.SOUNDS -> SoundsTab(soundActions, contentPadding = below)
           HomeTab.PRESETS -> PresetsTab(contentPadding = below)
-          HomeTab.ALARMS -> AlarmsTab(focusedAlarmId, contentPadding = below)
+          HomeTab.ALARMS -> AlarmsTab(focusedAlarmId, onAlarmFocused, contentPadding = below)
         }
       }
     }

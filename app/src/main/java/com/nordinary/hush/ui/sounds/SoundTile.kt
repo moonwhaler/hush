@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nordinary.hush.R
 import com.nordinary.hush.engine.SoundPlayer
+import com.nordinary.hush.engine.isActive
 import com.nordinary.hush.models.SoundInfo
 import com.nordinary.hush.models.SoundSpeed
 import com.nordinary.hush.models.getString
@@ -74,10 +75,6 @@ import com.nordinary.hush.ui.theme.LocalSky
 import com.nordinary.hush.ui.theme.LocalSkyTime
 import com.nordinary.hush.ui.theme.glassOr
 import kotlin.math.roundToInt
-
-fun SoundPlayer.State?.isActive(): Boolean {
-  return this != null && this != SoundPlayer.State.STOPPED && this != SoundPlayer.State.STOPPING
-}
 
 /**
  * The volume after dragging [dragPx] sideways from [start] on a tile [tileWidthPx] wide: [DRAG_WIDTHS] tile widths

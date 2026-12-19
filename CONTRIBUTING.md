@@ -14,7 +14,7 @@ Sound packs live in their own repository, [hush-sounds](https://github.com/moonw
 - A change to the database needs a new version with a migration and its exported schema in `app/schemas`.
 - Hush works without accounts, analytics, crash reporting and Google Play services.
 
-These checks run on every pull request:
+These checks pass before a pull request opens:
 
 ```sh
 ./gradlew spotlessCheck lintDebug testDebugUnitTest

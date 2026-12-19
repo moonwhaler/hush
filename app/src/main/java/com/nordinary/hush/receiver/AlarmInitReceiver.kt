@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import com.nordinary.hush.ext.isUserUnlocked
 import com.nordinary.hush.repository.AlarmRepository
+import com.nordinary.hush.repository.LockedAlarmStore
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
@@ -15,13 +18,23 @@ import javax.inject.Inject
 class AlarmInitReceiver : BroadcastReceiver() {
 
   @set:Inject
-  internal lateinit var alarmRepository: AlarmRepository
+  internal lateinit var alarmRepository: Lazy<AlarmRepository>
+
+  @set:Inject
+  internal lateinit var lockedAlarms: LockedAlarmStore
 
   override fun onReceive(context: Context, intent: Intent?) {
     if (intent?.action !in ACCEPTABLE_INTENT_ACTIONS) {
       return
     }
 
+    if (!context.isUserUnlocked) {
+      Log.d(LOG_TAG, "onReceive: rescheduling alarms before the first unlock")
+      lockedAlarms.rescheduleAll()
+      return
+    }
+
+    val alarmRepository = alarmRepository.get()
     runBlocking {
       if (alarmRepository.canScheduleAlarms()) {
         Log.d(LOG_TAG, "onReceive: rescheduling alarms")
@@ -40,6 +53,7 @@ class AlarmInitReceiver : BroadcastReceiver() {
     private val ACCEPTABLE_INTENT_ACTIONS = setOfNotNull(
       ACTION_INIT,
       AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+      Intent.ACTION_LOCKED_BOOT_COMPLETED,
       Intent.ACTION_BOOT_COMPLETED,
       "android.intent.action.QUICKBOOT_POWERON",
       Intent.ACTION_TIME_CHANGED,

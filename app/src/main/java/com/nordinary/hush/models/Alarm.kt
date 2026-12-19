@@ -11,6 +11,8 @@ data class Alarm(
   val weeklySchedule: Int,
   val preset: Preset?,
   val vibrate: Boolean,
+  /** The epoch time at which the alarm rings again after a snooze, or `null` when it isn't snoozed. */
+  val snoozedUntilMillis: Long? = null,
 ) {
 
   fun getTriggerTimeMillis(): Long {
@@ -46,6 +48,7 @@ fun AlarmDto.toDomainEntity(preset: Preset?): Alarm {
     weeklySchedule = weeklySchedule,
     preset = preset,
     vibrate = vibrate,
+    snoozedUntilMillis = snoozedUntilMillis,
   )
 }
 
@@ -58,5 +61,6 @@ fun Alarm.toRoomDto(): AlarmDto {
     weeklySchedule = weeklySchedule,
     presetId = preset?.id,
     vibrate = vibrate,
+    snoozedUntilMillis = snoozedUntilMillis,
   )
 }

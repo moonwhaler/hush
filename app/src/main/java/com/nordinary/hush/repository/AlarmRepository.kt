@@ -1,9 +1,5 @@
 package com.nordinary.hush.repository
 
-import android.app.AlarmManager
-import android.app.AlarmManager.AlarmClockInfo
-import android.app.PendingIntent
-import android.os.Build
 import androidx.room.withTransaction
 import com.nordinary.hush.data.AppDatabase
 import com.nordinary.hush.data.models.AlarmDto
@@ -12,31 +8,40 @@ import com.nordinary.hush.models.toDomainEntity
 import com.nordinary.hush.models.toRoomDto
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class AlarmRepository(
-  private val alarmManager: AlarmManager,
+  private val scheduler: AlarmScheduler,
   private val presetRepository: PresetRepository,
   private val settingsRepository: SettingsRepository,
   private val appDb: AppDatabase,
-  private val pendingIntentBuilder: PendingIntentBuilder,
+  private val lockedAlarms: LockedAlarmStore,
 ) {
 
+  private val mergeLock = Mutex()
+
   /**
-   * Saves and schedules [alarm]. A change of its time, its days or its switch ends a snooze.
+   * Saves and schedules [alarm] with its snooze. A change of its time, its days or its switch ends the snooze.
    *
    * @return the id of the saved alarm.
    */
   suspend fun save(alarm: Alarm): Int {
+    mergeLockedChanges()
     val previous = appDb.alarms().getById(alarm.id)
-    val keepsSnooze = previous?.isEnabled == alarm.isEnabled &&
-      previous.minuteOfDay == alarm.minuteOfDay &&
-      previous.weeklySchedule == alarm.weeklySchedule
+    val endsSnooze = previous != null &&
+      (
+        previous.isEnabled != alarm.isEnabled ||
+          previous.minuteOfDay != alarm.minuteOfDay ||
+          previous.weeklySchedule != alarm.weeklySchedule
+        )
 
-    return save(alarm.toRoomDto().copy(snoozedUntilMillis = previous?.snoozedUntilMillis.takeIf { keepsSnooze }))
+    return save(alarm.toRoomDto().copy(snoozedUntilMillis = alarm.snoozedUntilMillis.takeUnless { endsSnooze }))
   }
 
   suspend fun delete(alarm: Alarm) {
-    alarmManager.cancel(alarm)
+    mergeLockedChanges()
+    scheduler.cancel(alarm)
     appDb.alarms().deleteById(alarm.id)
   }
 
@@ -56,39 +61,54 @@ class AlarmRepository(
     }
   }
 
-  fun canScheduleAlarms(): Boolean = alarmManager.canScheduleExactAlarms()
+  fun canScheduleAlarms(): Boolean = scheduler.canSchedule()
 
   /**
    * Schedules the next ring of an alarm that starts to ring. An alarm without weekdays turns off.
    */
   suspend fun onRing(alarmId: Int) {
+    mergeLockedChanges()
     val alarm = appDb.alarms().getById(alarmId) ?: return
     save(alarm.copy(isEnabled = alarm.isEnabled && alarm.weeklySchedule != 0, snoozedUntilMillis = null))
   }
 
   suspend fun snooze(alarmId: Int) {
+    mergeLockedChanges()
     val alarm = appDb.alarms().getById(alarmId) ?: return
     val snoozeMillis = settingsRepository.getAlarmSnoozeDuration().inWholeMilliseconds
     save(alarm.copy(snoozedUntilMillis = System.currentTimeMillis() + snoozeMillis))
   }
 
   suspend fun rescheduleAll() {
+    mergeLockedChanges()
     appDb.alarms().listScheduled().forEach(::schedule)
+  }
+
+  /**
+   * Keeps the copy of the alarms up to date that rings them before the first unlock. Every ring of an alarm renews it.
+   */
+  suspend fun keepLockedCopy() {
+    mergeLockedChanges()
+    combine(listFlow(), settingsRepository.alarmsFlow(), ::Pair).collect { (alarms, settings) ->
+      mergeLockedChanges()
+      lockedAlarms.store(alarms, settings)
+    }
   }
 
   /**
    * Cancels the scheduled triggers of all alarms without changing them.
    */
   suspend fun cancelAll() {
-    appDb.alarms().list().forEach { alarmManager.cancel(it.toDomainEntity(null)) }
+    appDb.alarms().list().forEach { scheduler.cancel(it.toDomainEntity(null)) }
   }
 
   suspend fun disableAll() {
+    mergeLockedChanges()
     appDb.withTransaction {
       appDb.alarms()
         .listScheduled()
         .forEach { alarmDto ->
-          alarmManager.cancel(alarmDto.toDomainEntity(null)) // preset association is not needed here
+          scheduler.cancel(alarmDto.toDomainEntity(null)) // preset association is not needed here
           appDb.alarms().save(alarmDto.copy(isEnabled = false, snoozedUntilMillis = null))
         }
     }
@@ -100,31 +120,23 @@ class AlarmRepository(
     return alarmId
   }
 
-  /**
-   * Replaces the scheduled trigger of an alarm with the end of its snooze or its next regular time.
-   */
   private fun schedule(alarmDto: AlarmDto) {
-    val alarm = alarmDto.toDomainEntity(null) // preset association is not needed here
-    val now = System.currentTimeMillis()
-    alarmManager.cancel(alarm)
-    val triggerTimeMillis = alarmDto.snoozedUntilMillis?.takeIf { it > now }
-      ?: alarm.getTriggerTimeMillis(now).takeIf { alarm.isEnabled }
-      ?: return
-
-    alarmManager.setAlarmClock(alarm, triggerTimeMillis)
+    scheduler.schedule(alarmDto.toDomainEntity(null)) // preset association is not needed here
   }
 
-  private fun AlarmManager.setAlarmClock(alarm: Alarm, triggerTimeMillis: Long) {
-    AlarmClockInfo(triggerTimeMillis, pendingIntentBuilder.buildShowIntent(alarm))
-      .also { setAlarmClock(it, pendingIntentBuilder.buildTriggerIntent(alarm)) }
-  }
-
-  private fun AlarmManager.cancel(alarm: Alarm) {
-    cancel(pendingIntentBuilder.buildTriggerIntent(alarm))
-  }
-
-  interface PendingIntentBuilder {
-    fun buildShowIntent(alarm: Alarm): PendingIntent
-    fun buildTriggerIntent(alarm: Alarm): PendingIntent
+  /**
+   * Takes over what happened to the alarms before the first unlock.
+   */
+  private suspend fun mergeLockedChanges() = mergeLock.withLock {
+    val changes = lockedAlarms.changes()
+    if (changes.isEmpty()) return@withLock
+    appDb.withTransaction {
+      changes.forEach { change ->
+        appDb.alarms().getById(change.id)
+          ?.copy(isEnabled = change.isEnabled, snoozedUntilMillis = change.snoozedUntilMillis)
+          ?.let { appDb.alarms().save(it) }
+      }
+    }
+    lockedAlarms.clearChanges(changes)
   }
 }

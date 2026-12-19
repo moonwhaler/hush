@@ -30,6 +30,15 @@ data class Preset(
    */
   fun normalized(): Preset = copy(soundSpeeds = SoundSpeed.forSounds(soundSpeeds, soundStates.keys))
 
+  /**
+   * @return this preset with only the sounds whose ids match [predicate], or `null` if there are none.
+   */
+  fun withSounds(predicate: (String) -> Boolean): Preset? {
+    val kept = soundStates.filterKeys(predicate)
+    if (kept.isEmpty()) return null
+    return copy(soundStates = kept.toSortedMap(), soundSpeeds = soundSpeeds.filterKeys(predicate).toSortedMap())
+  }
+
   companion object {
     val GSON_TYPE_SOUND_STATES: Type = TypeToken
       .getParameterized(SortedMap::class.java, String::class.java, Float::class.javaObjectType)

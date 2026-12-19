@@ -65,6 +65,7 @@
     <string name="add_label">Bezeichnung hinzufügen</string>
     <string name="vibrate">Vibrieren</string>
     <string name="not_scheduled">Nicht geplant</string>
+    <string name="alarm_snoozed_until">Schlummert bis %1$s</string>
     <string name="edit_label">Bezeichnung</string>
     <string name="notification_channel_alarm_primary__name">Wecker</string>
     <string name="notification_channel_alarm_primary__description">Benachrichtigungen, wenn ein geplanter Wecker klingelt.</string>

@@ -65,6 +65,7 @@
     <string name="add_label">Add label</string>
     <string name="vibrate">Vibrate</string>
     <string name="not_scheduled">Not scheduled</string>
+    <string name="alarm_snoozed_until">Snoozed until %1$s</string>
     <string name="edit_label">Label</string>
     <string name="notification_channel_alarm_primary__name">Alarms</string>
     <string name="notification_channel_alarm_primary__description">Notifications shown when a scheduled alarm fires.</string>

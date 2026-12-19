@@ -1,6 +1,8 @@
 package com.nordinary.hush.ui.alarms
 
 import android.Manifest
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -117,6 +119,34 @@ class AlarmsTabTest {
       composeRule.onNode(hasSetTextAction()).performTextInput("Gym")
       composeRule.onNodeWithText(string(R.string.save)).performClick()
       composeRule.waitUntil(5000) { alarm(id)?.label == "Gym" }
+    }
+  }
+
+  @Test
+  fun switchingOffEndsTheSnooze() {
+    val id = runBlocking {
+      val id = alarmRepository.save(
+        Alarm(
+          id = 0,
+          label = null,
+          isEnabled = false,
+          minuteOfDay = 8 * 60,
+          weeklySchedule = 0,
+          preset = null,
+          vibrate = true,
+        ),
+      )
+      alarmRepository.snooze(id)
+      id
+    }
+
+    launchHome(HomeTab.ALARMS).use {
+      val snoozed = string(R.string.alarm_snoozed_until, "")
+      composeRule.onNodeWithText(snoozed, substring = true).assertExists()
+      composeRule.onNode(isToggleable()).assertIsOn().performClick()
+      composeRule.waitUntil(5000) { alarm(id)?.snoozedUntilMillis == null }
+      composeRule.onNodeWithText(string(R.string.not_scheduled), substring = true).assertExists()
+      composeRule.onNode(isToggleable()).assertIsOff()
     }
   }
 

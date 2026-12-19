@@ -183,7 +183,7 @@ fun AlarmsTab(
             if (enabled && !viewModel.canScheduleAlarms()) {
               showRationale = true
             } else {
-              viewModel.save(alarm.copy(isEnabled = enabled))
+              viewModel.save(alarm.copy(isEnabled = enabled, snoozedUntilMillis = null))
             }
           },
           onChange = viewModel::save,
@@ -286,15 +286,22 @@ private fun AlarmCard(
   val chevronRotation by animateFloatAsState(if (expanded) 180F else 0F, label = "chevron")
   val time = DateUtils.formatDateTime(context, alarm.timeOfDayMillis(), DateUtils.FORMAT_SHOW_TIME)
   val colors = MaterialTheme.colorScheme
-  val nextRing = if (alarm.isEnabled) {
-    DateUtils.getRelativeTimeSpanString(
+  val snoozedUntil = alarm.snoozedUntilMillis?.takeIf { it > nowMillis }
+  val isOn = alarm.isEnabled || snoozedUntil != null
+  val nextRing = when {
+    snoozedUntil != null -> stringResource(
+      R.string.alarm_snoozed_until,
+      DateUtils.formatDateTime(context, snoozedUntil, DateUtils.FORMAT_SHOW_TIME),
+    )
+
+    alarm.isEnabled -> DateUtils.getRelativeTimeSpanString(
       alarm.getTriggerTimeMillis(nowMillis),
       nowMillis,
       DateUtils.MINUTE_IN_MILLIS,
       DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_WEEKDAY,
     ).toString()
-  } else {
-    stringResource(R.string.not_scheduled)
+
+    else -> stringResource(R.string.not_scheduled)
   }
 
   Card(
@@ -312,7 +319,7 @@ private fun AlarmCard(
           Text(
             text = time,
             style = MaterialTheme.typography.displayMedium,
-            color = if (alarm.isEnabled) colors.primary else colors.onSurfaceVariant,
+            color = if (isOn) colors.primary else colors.onSurfaceVariant,
             modifier = Modifier.clickable(onClick = onTimeClick),
           )
 
@@ -326,7 +333,7 @@ private fun AlarmCard(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           val switchLabel = stringResource(R.string.alarm_switch, time)
           Switch(
-            checked = alarm.isEnabled,
+            checked = isOn,
             onCheckedChange = onEnabledChange,
             modifier = Modifier.semantics { contentDescription = switchLabel },
           )
@@ -340,7 +347,7 @@ private fun AlarmCard(
 
       AnimatedVisibility(visible = expanded) {
         Column(Modifier.padding(top = 12.dp)) {
-          WeekdayToggles(alarm.weeklySchedule) { onChange(alarm.copy(weeklySchedule = it)) }
+          WeekdayToggles(alarm.weeklySchedule) { onChange(alarm.copy(weeklySchedule = it, isEnabled = isOn)) }
           val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
           ListItem(
             overlineContent = { Text(stringResource(R.string.edit_label)) },

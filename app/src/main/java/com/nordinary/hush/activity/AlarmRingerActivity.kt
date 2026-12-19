@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,9 +20,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nordinary.hush.ext.isUserUnlocked
 import com.nordinary.hush.repository.SettingsRepository
 import com.nordinary.hush.ui.alarms.AlarmRinger
+import com.nordinary.hush.ui.theme.Appearance
 import com.nordinary.hush.ui.theme.HushTheme
+import dagger.Lazy
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -32,7 +36,7 @@ class AlarmRingerActivity : ComponentActivity() {
   internal lateinit var serviceController: ServiceController
 
   @set:Inject
-  internal lateinit var settingsRepository: SettingsRepository
+  internal lateinit var settingsRepository: Lazy<SettingsRepository>
 
   private var alarmIntent by mutableStateOf(Intent())
 
@@ -58,9 +62,7 @@ class AlarmRingerActivity : ComponentActivity() {
     showWhenLocked()
     onBackPressedDispatcher.addCallback(this) { } // the ringer closes only through snooze or dismiss
     setContent {
-      val appearanceFlow = remember { settingsRepository.appearanceFlow() }
-      val appearance by appearanceFlow.collectAsStateWithLifecycle(settingsRepository.appearance())
-      HushTheme(appearance) {
+      HushTheme(if (isUserUnlocked) userAppearance() else Appearance()) {
         val alarmId = alarmIntent.getIntExtra(EXTRA_ALARM_ID, -1)
         AlarmRinger(
           time = alarmIntent.getStringExtra(EXTRA_ALARM_TRIGGER_TIME) ?: "",
@@ -70,6 +72,13 @@ class AlarmRingerActivity : ComponentActivity() {
         )
       }
     }
+  }
+
+  @Composable
+  private fun userAppearance(): Appearance {
+    val settings = settingsRepository.get()
+    val appearanceFlow = remember { settings.appearanceFlow() }
+    return appearanceFlow.collectAsStateWithLifecycle(settings.appearance()).value
   }
 
   override fun onDestroy() {

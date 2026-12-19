@@ -9,8 +9,10 @@ import android.content.ServiceConnection
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.IBinder
+import android.os.UserManager
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.getSystemService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,13 @@ import kotlinx.coroutines.launch
  */
 fun Context.defaultPreferences(): SharedPreferences =
   getSharedPreferences("${packageName}_preferences", Context.MODE_PRIVATE)
+
+/**
+ * Whether the user has unlocked the phone since its start. The database, the settings and the sounds are out of reach
+ * before that.
+ */
+val Context.isUserUnlocked: Boolean
+  get() = requireNotNull(getSystemService<UserManager>()).isUserUnlocked
 
 /**
  * Starts an activity with [Intent] action [Settings.ACTION_APPLICATION_DETAILS_SETTINGS] for the
